@@ -51,13 +51,12 @@ export function useCardOverall(enabled = true): Map<string, number> | null {
 }
 
 /** Updates the own card with the values right now. Null when it worked, otherwise what is wrong. */
-export async function updateCardSnapshot(stats: Record<CardStat, number>): Promise<{ error: string | null; clamped: boolean }> {
+export async function updateCardSnapshot(stats: Record<CardStat, number>): Promise<string | null> {
   try {
     const res = await fetch('/api/cards/update', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stats }) })
-    const body = (await res.json().catch(() => null)) as { error?: string; clamped?: boolean } | null
-    if (res.ok) return { error: null, clamped: body?.clamped === true }
-    return { error: body?.error ?? 'failed', clamped: false }
+    if (res.ok) return null
+    return ((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? 'failed'
   } catch {
-    return { error: 'failed', clamped: false }
+    return 'failed'
   }
 }

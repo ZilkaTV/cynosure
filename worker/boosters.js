@@ -84,6 +84,23 @@ const STAT_MAX = 99
 // the values are worked out in the browser (the percentiles over the roster), so the server keeps them within reason: a value changes by at most this much per update
 const MAX_STEP = 30
 
+/**
+ * The values to store after an update: each one moves by at most MAX_STEP from the stored one, the rest of a bigger jump (e.g. a first speedrun time that
+ * lifts SPE from the lowest to the top) follows with the next update. `clamped` tells whether any value was held back.
+ */
+export function stepLimited(before, stats) {
+  if (!before) return { stats, clamped: false }
+  const out = {}
+  let clamped = false
+  for (const k of CARD_STATS) {
+    const prev = Number.isInteger(before[k]) ? before[k] : stats[k]
+    const v = Math.min(prev + MAX_STEP, Math.max(prev - MAX_STEP, stats[k]))
+    if (v !== stats[k]) clamped = true
+    out[k] = v
+  }
+  return { stats: out, clamped }
+}
+
 /** The month in Berlin (YYYY-MM). */
 export function berlinMonth(ms = Date.now()) {
   return berlinDay(ms).slice(0, 7)
@@ -193,15 +210,16 @@ export async function handleBoosters(request, env) {
     } catch {
       before = null
     }
-    if (before && CARD_STATS.some((k) => Math.abs(stats[k] - before[k]) > MAX_STEP)) return json(400, { error: 'too_big' })
+    // a big jump is not refused but taken in steps (the member would otherwise be stuck until an admin helps)
+    const { stats: saved, clamped } = stepLimited(before, stats)
     // one statement that only writes when the month has not been used yet, so two clicks at once update once
     const out = await env.DB.prepare(
       "INSERT INTO cyn_card_snapshots (openfront_id, month, stats, prev_stats, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(openfront_id) DO UPDATE SET month = excluded.month, stats = excluded.stats, prev_stats = cyn_card_snapshots.stats, updated_at = excluded.updated_at WHERE cyn_card_snapshots.month != excluded.month",
     )
-      .bind(myId, month, JSON.stringify(stats), null, new Date().toISOString())
+      .bind(myId, month, JSON.stringify(saved), null, new Date().toISOString())
       .run()
     if (out.meta?.changes !== 1) return json(409, { error: 'already_updated' })
-    return json(200, { ok: true, month, stats, prev: before })
+    return json(200, { ok: true, month, stats: saved, prev: before, clamped })
   }
 
   if (pathname === '/api/boosters/me') {

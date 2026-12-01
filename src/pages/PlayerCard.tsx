@@ -147,21 +147,23 @@ export default function PlayerCard() {
     if (!liveCard) return
     setUpdating(true)
     setNote(null)
-    const problem = await updateCardSnapshot(liveCard.stats)
+    const { error: problem, clamped } = await updateCardSnapshot(liveCard.stats)
     if (problem) {
       setUpdating(false)
       setNote(
         problem === 'already_updated'
           ? de ? 'Diesen Monat hast du die Karte schon aktualisiert.' : 'You already updated the card this month.'
-          : problem === 'too_big'
-            ? de ? 'Die Werte haben sich zu stark verändert. Melde dich bei einem Admin.' : 'The values changed too much. Ask an admin.'
-            : de ? 'Das hat nicht geklappt. Versuch es gleich noch einmal.' : 'That did not work. Try again in a moment.',
+          : de ? 'Das hat nicht geklappt. Versuch es gleich noch einmal.' : 'That did not work. Try again in a moment.',
       )
       return
     }
     await reloadSnapshots()
     setUpdating(false)
-    setNote(de ? 'Karte aktualisiert.' : 'Card updated.')
+    setNote(
+      clamped
+        ? de ? 'Karte aktualisiert. Ein Wert steigt oder sinkt pro Monat höchstens um 30, der Rest folgt beim nächsten Update.' : 'Card updated. A value moves by 30 at most per month, the rest follows with the next update.'
+        : de ? 'Karte aktualisiert.' : 'Card updated.',
+    )
   }
 
   return (

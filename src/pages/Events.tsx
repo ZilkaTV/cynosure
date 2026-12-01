@@ -279,7 +279,10 @@ function RaffleCard({ event, t }: { event: ClanEvent; t: TranslationShape }) {
                 ['Pro 5 € Spende an die Website', '+3'],
                 ['Für alle', ''],
                 ['1 Spiel = 1 Punkt: je Team-Spiel mit einem anderen CYN-Mitglied (Sieg oder Niederlage)', '+1'],
-                ['Je 1 Win Score (95,1 Win Score = 95 Punkte)', '+1'],
+                ['Je 1 Win Score bis 30. November (95,1 Win Score = 95 Punkte)', '+1'],
+                ['Je 1 Win Score ab 1. Dezember bis Eventende: dreifach (95,1 Win Score = 285 Punkte)', '+3'],
+                ['Je 1.000 Caps, die du an den Clan gespendet hast (auch schon gespendete zählen)', '+1'],
+                ['Bonus: wer im Dezember den meisten Win Score holt, bekommt bei Eventende zusätzlich', '+200'],
               ]
             : [
                 ['Base points from the start', ''],
@@ -287,7 +290,10 @@ function RaffleCard({ event, t }: { event: ClanEvent; t: TranslationShape }) {
                 ['Per 5 € donated to the website', '+3'],
                 ['For everybody', ''],
                 ['1 game = 1 point: per team game with another CYN member (win or loss)', '+1'],
-                ['Per 1 Win Score (95.1 Win Score = 95 points)', '+1'],
+                ['Per 1 Win Score until 30 November (95.1 Win Score = 95 points)', '+1'],
+                ['Per 1 Win Score from 1 December until the event ends: triple (95.1 Win Score = 285 points)', '+3'],
+                ['Per 1,000 caps you donated to the clan (caps already donated count too)', '+1'],
+                ['Bonus: whoever gets the most Win Score in December receives extra when the event ends', '+200'],
               ]
           ).map(([label, pts], i) =>
             pts === '' ? (

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSharedRoster } from '../lib/access'
 import { addBooster, fetchBoostCounts, setBoostCount } from '../lib/chat'
-import { computeRaffleEntries, type RaffleEntry } from '../lib/raffle'
+import { computeRaffleEntries, MONTH_WINNER_BONUS, type RaffleEntry } from '../lib/raffle'
+import { capsDonatedMap, useClanDonors } from '../lib/clanDonors'
 import { useIsAdmin } from '../lib/useSession'
 import { useLanguage } from '../i18n/LanguageContext'
 import { cleanDisplayName } from '../lib/displayName'
@@ -22,6 +23,10 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
   const isAdmin = useIsAdmin()
   const roster = useSharedRoster()
   const wins = useWinsIndex()
+  // the caps every member donated to the clan (the stored donor ranking): 1,000 caps = 1 point; undefined while it is loading, null when the visitor may not see it
+  const donors = useClanDonors()
+  const caps = useMemo(() => capsDonatedMap(donors), [donors])
+  const over = Date.now() > toMs
   const [boosts, setBoosts] = useState<Map<string, number> | null>(null)
   const [entries, setEntries] = useState<RaffleEntry[] | null>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
@@ -38,13 +43,13 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
   }, [])
 
   useEffect(() => {
-    if (!roster || !boosts) return
+    if (!roster || !boosts || donors === undefined) return
     let alive = true
-    computeRaffleEntries(roster.members, boosts, fromMs, toMs).then((e) => alive && setEntries(e))
+    computeRaffleEntries(roster.members, boosts, fromMs, toMs, { caps }).then((e) => alive && setEntries(e))
     return () => {
       alive = false
     }
-  }, [roster, boosts, fromMs, toMs])
+  }, [roster, boosts, donors, caps, fromMs, toMs])
 
   const live = useMemo(() => (entries ?? []).filter((e) => !removed.has(e.id)), [entries, removed])
   // the three with the highest weight (of everybody, also of those already drawn) get 50 EUR each when the event ends
@@ -290,13 +295,14 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
           ) : (
             <div className="overflow-hidden rounded-xl border border-base-700">
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[560px] text-sm">
+                <table className="w-full min-w-[640px] text-sm">
                   <thead>
                     <tr className="border-b border-base-700 text-xs uppercase tracking-wide text-slate-400">
                       <th className="px-3 py-2.5 text-left font-semibold">#</th>
                       <th className="px-3 py-2.5 text-left font-semibold">Name</th>
                       <th className="px-3 py-2.5 text-right font-semibold">{de ? 'Spiele' : 'Games'}</th>
-                      <th className="px-3 py-2.5 text-right font-semibold">Win Score</th>
+                      <th className="px-3 py-2.5 text-right font-semibold" title={de ? 'Ab 1. Dezember zählt ein Win Score dreifach' : 'From 1 December a Win Score counts triple'}>Win Score</th>
+                      <th className="px-3 py-2.5 text-right font-semibold" title={de ? '1.000 gespendete Caps = 1 Punkt' : '1,000 donated caps = 1 point'}>Caps</th>
                       <th className="px-3 py-2.5 text-right font-semibold">{de ? 'Basis' : 'Base'}</th>
                       <th className="px-3 py-2.5 text-right font-semibold">{de ? 'Gewicht' : 'Weight'}</th>
                       <th className="px-3 py-2.5 text-right font-semibold">{de ? 'Chance' : 'Chance'}</th>
@@ -313,6 +319,14 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
                           <Link to={`/member/${e.id}`} className="block max-w-[11rem] truncate hover:text-accent-light" title={cleanDisplayName(e.name)}>
                             <RoleName wins={wins.byId.get(e.id)}>{cleanDisplayName(e.name)}</RoleName>
                           </Link>
+                          {e.monthLeader && (
+                            <span
+                              className="mr-1 mt-0.5 inline-block whitespace-nowrap rounded-md border border-teal-400/40 bg-teal-500/10 px-1.5 py-0.5 text-[11px] font-bold text-teal-200"
+                              title={de ? `Meister Win Score im Dezember: +${MONTH_WINNER_BONUS} bei Eventende` : `Most Win Score in December: +${MONTH_WINNER_BONUS} when the event ends`}
+                            >
+                              {over ? `+${MONTH_WINNER_BONUS}` : de ? `Dezember vorn: +${MONTH_WINNER_BONUS} am Ende` : `December lead: +${MONTH_WINNER_BONUS} at the end`}
+                            </span>
+                          )}
                           {top3.has(e.id) && (
                             <span className="mt-0.5 inline-block whitespace-nowrap rounded-md border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-[11px] font-bold text-gold-light" title={de ? 'Top 3 nach Gewicht: garantiert 50 € bei Eventende' : 'Top 3 by weight: guaranteed 50 € when the event ends'}>
                               {de ? '50 € garantiert' : '50 € guaranteed'}
@@ -324,6 +338,9 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums text-slate-300" title={`+${e.winScoreFactor}`}>
                           {fmt(e.winScore)} <span className="text-xs text-slate-500">+{e.winScoreFactor}</span>
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums text-slate-300" title={e.caps > 0 ? `${Math.round(e.caps).toLocaleString('en-US')} caps` : undefined}>
+                          {e.caps > 0 ? Math.round(e.caps / 1000).toLocaleString('en-US') + 'k' : '-'} <span className="text-xs text-slate-500">+{e.capsFactor}</span>
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums text-slate-400">{fmt(e.base)}</td>
                         <td className="px-3 py-2 text-right font-bold tabular-nums text-white">{fmt(e.weight)}</td>

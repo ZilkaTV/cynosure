@@ -81,8 +81,6 @@ export function nextBerlinMidnight(ms = Date.now()) {
 export const CARD_STATS = ['COM', 'INT', 'ECO', 'SPE', 'DEF', 'ATK']
 const STAT_MIN = 46
 const STAT_MAX = 99
-// the values are worked out in the browser (the percentiles over the roster), so the server keeps them within reason: a value changes by at most this much per update
-const MAX_STEP = 30
 
 /** The month in Berlin (YYYY-MM). */
 export function berlinMonth(ms = Date.now()) {
@@ -193,7 +191,7 @@ export async function handleBoosters(request, env) {
     } catch {
       before = null
     }
-    if (before && CARD_STATS.some((k) => Math.abs(stats[k] - before[k]) > MAX_STEP)) return json(400, { error: 'too_big' })
+    // no limit on how far a value moves (a first speedrun time lifts SPE from the lowest to the top at once); the values stay within 46-99 (cleanStats)
     // one statement that only writes when the month has not been used yet, so two clicks at once update once
     const out = await env.DB.prepare(
       "INSERT INTO cyn_card_snapshots (openfront_id, month, stats, prev_stats, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(openfront_id) DO UPDATE SET month = excluded.month, stats = excluded.stats, prev_stats = cyn_card_snapshots.stats, updated_at = excluded.updated_at WHERE cyn_card_snapshots.month != excluded.month",

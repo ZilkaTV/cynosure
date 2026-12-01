@@ -153,9 +153,7 @@ export default function PlayerCard() {
       setNote(
         problem === 'already_updated'
           ? de ? 'Diesen Monat hast du die Karte schon aktualisiert.' : 'You already updated the card this month.'
-          : problem === 'too_big'
-            ? de ? 'Die Werte haben sich zu stark verändert. Melde dich bei einem Admin.' : 'The values changed too much. Ask an admin.'
-            : de ? 'Das hat nicht geklappt. Versuch es gleich noch einmal.' : 'That did not work. Try again in a moment.',
+          : de ? 'Das hat nicht geklappt. Versuch es gleich noch einmal.' : 'That did not work. Try again in a moment.',
       )
       return
     }

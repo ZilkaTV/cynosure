@@ -61,11 +61,52 @@ export interface RaffleOptions {
   now?: number
 }
 
-/** Every member with at least one qualifying team game in the window (or a boost / caps points), with games, Win Score and weight. */
-export async function computeRaffleEntries(members: MemberStats[], boosts: Map<string, number>, fromMs: number, toMs: number, opts: RaffleOptions = {}): Promise<RaffleEntry[]> {
+/** The wheel entries plus the latest counted team games (both from the same ledger read). */
+export async function computeRaffle(members: MemberStats[], boosts: Map<string, number>, fromMs: number, toMs: number, opts: RaffleOptions = {}): Promise<{ entries: RaffleEntry[]; recent: CountedGame[] }> {
   const ids = qualifyingGameIds(members, fromMs, toMs)
   const ledger: Map<string, ClanScoreRow> = ids.length ? await fetchClanScoreLedger(ids) : new Map()
-  return buildRaffleEntries(members, boosts, ledger, fromMs, toMs, opts)
+  return { entries: buildRaffleEntries(members, boosts, ledger, fromMs, toMs, opts), recent: recentCountedGames(members, ledger, fromMs, toMs) }
+}
+
+/** One team game that counted for the event. */
+export interface CountedGame {
+  gameId: string
+  start: number
+  map: string
+  playerTeams: string | null
+  won: boolean
+  /** the registered CYN members in the game */
+  players: { id: string; name: string }[]
+  /** the signed Win Score each of them got from it; null when the game has none (not worked out yet) */
+  share: number | null
+  /** true when it counts triple */
+  triple: boolean
+}
+
+/** The latest team games that counted for the event (two or more registered members), newest first. */
+export function recentCountedGames(members: MemberStats[], ledger: ReadonlyMap<string, ClanScoreRow>, fromMs: number, toMs: number, limit = 10): CountedGame[] {
+  const { players, startById, byMember } = countGames(members, fromMs, toMs)
+  const latest = [...players.entries()]
+    .filter(([, n]) => n >= 2)
+    .map(([id]) => id)
+    .sort((a, b) => (startById.get(b) ?? 0) - (startById.get(a) ?? 0))
+    .slice(0, limit)
+  return latest.map((gameId) => {
+    const inGame = members.filter((m) => byMember.get(m.publicId)?.has(gameId))
+    const game = inGame[0].cynGames.find((g) => g.gameId === gameId)!
+    const row = ledger.get(gameId)
+    const start = startById.get(gameId) ?? 0
+    return {
+      gameId,
+      start,
+      map: game.map,
+      playerTeams: game.playerTeams,
+      won: row ? row.won : game.result === 'victory',
+      players: inGame.map((m) => ({ id: m.publicId, name: m.name })),
+      share: row ? Math.round(((row.won ? row.score : -row.score) / inGame.length) * 100) / 100 : null,
+      triple: start >= TRIPLE_FROM_MS,
+    }
+  })
 }
 
 interface Counted {

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSharedRoster } from '../lib/access'
 import { addBooster, fetchBoostCounts, setBoostCount } from '../lib/chat'
-import { computeRaffleEntries, MONTH_WINNER_BONUS, type RaffleEntry } from '../lib/raffle'
+import { computeRaffle, MONTH_WINNER_BONUS, type CountedGame, type RaffleEntry } from '../lib/raffle'
+import EventRecentGames from './EventRecentGames'
 import { capsDonatedMap, useClanDonors } from '../lib/clanDonors'
 import { useIsAdmin } from '../lib/useSession'
 import { useLanguage } from '../i18n/LanguageContext'
@@ -13,6 +14,7 @@ const COLORS = ['#ffb454', '#4fd1c0', '#f2718c', '#7c9eff', '#c2e86b', '#d68cff'
 const fmt = (n: number) => (Math.round(n * 10) / 10).toLocaleString('en-US', { minimumFractionDigits: n % 1 === 0 ? 0 : 1, maximumFractionDigits: 1 })
 const luminance = (hex: string) => (0.299 * parseInt(hex.slice(1, 3), 16) + 0.587 * parseInt(hex.slice(3, 5), 16) + 0.114 * parseInt(hex.slice(5, 7), 16)) / 255
 const SPIN_MS = 5200
+const TOP_ROWS = 10
 /** A number in [0, 1) from the browser's secure random source: the winner of a prize draw should not come from Math.random(). */
 const secureRandom = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
 
@@ -30,6 +32,8 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
   const [boosts, setBoosts] = useState<Map<string, number> | null>(null)
   const [entries, setEntries] = useState<RaffleEntry[] | null>(null)
   const [removed, setRemoved] = useState<Set<string>>(new Set())
+  const [recent, setRecent] = useState<CountedGame[]>([])
+  const [showAll, setShowAll] = useState(false)
   const [rotation, setRotation] = useState(0)
   const [spinning, setSpinning] = useState(false)
   const [winner, setWinner] = useState<{ entry: RaffleEntry; chance: number } | null>(null)
@@ -45,7 +49,11 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
   useEffect(() => {
     if (!roster || !boosts || donors === undefined) return
     let alive = true
-    computeRaffleEntries(roster.members, boosts, fromMs, toMs, { caps }).then((e) => alive && setEntries(e))
+    computeRaffle(roster.members, boosts, fromMs, toMs, { caps }).then((r) => {
+      if (!alive) return
+      setEntries(r.entries)
+      setRecent(r.recent)
+    })
     return () => {
       alive = false
     }
@@ -309,7 +317,7 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
                     </tr>
                   </thead>
                   <tbody>
-                    {live.map((e, i) => (
+                    {live.slice(0, showAll ? live.length : TOP_ROWS).map((e, i) => (
                       <tr key={e.id} className="border-b border-base-700/50 last:border-0">
                         <td className="px-3 py-2 text-slate-500">
                           <span className="mr-2 inline-block h-3 w-3 rounded" style={{ background: colorOf(e.id) }} />
@@ -350,8 +358,19 @@ export default function FactorWheel({ fromMs, toMs }: { fromMs: number; toMs: nu
                   </tbody>
                 </table>
               </div>
+              {live.length > TOP_ROWS && (
+                <button
+                  type="button"
+                  onClick={() => setShowAll((v) => !v)}
+                  aria-expanded={showAll}
+                  className="w-full border-t border-base-700 bg-base-850/60 px-3 py-2.5 text-sm font-semibold text-accent-light hover:bg-base-800"
+                >
+                  {showAll ? (de ? 'Nur Top 10 anzeigen' : 'Show top 10 only') : de ? `Alle anzeigen (${live.length})` : `Show all (${live.length})`}
+                </button>
+              )}
             </div>
           )}
+          {entries !== null && <EventRecentGames games={recent} />}
           {isAdmin && (
             <div className="rounded-xl border border-base-700 bg-base-850/40 px-4 py-3">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">{de ? 'Server-Boosts (nur Admins)' : 'Server boosts (admins only)'}</p>

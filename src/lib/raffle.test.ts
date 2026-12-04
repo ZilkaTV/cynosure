@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { MemberStats } from './stats'
-import { BOOST_BONUS, buildRaffleEntries, gamesFactor, winScoreFactor } from './raffle'
+import { BOOST_BONUS, buildRaffleEntries, gamesFactor, recentCountedGames, winScoreFactor } from './raffle'
 
 describe('Factor Wheel weights', () => {
   it('gives 1 point per game', () => {
@@ -73,5 +73,24 @@ describe('Factor Wheel entries (triple Win Score from December, caps points, mon
     expect(e.weight).toBe(e.base + e.gamesFactor + e.winScoreFactor + e.capsFactor)
     expect(e.gamesFactor).toBe(3)
     expect(e.capsFactor).toBe(3)
+  })
+})
+
+describe('latest counted team games', () => {
+  const from = Date.parse('2026-10-31T23:00:00Z')
+  const to = Date.parse('2026-12-31T22:59:59Z')
+  const game = (gameId: string, start: string, result = 'victory') => ({ gameId, start, type: 'Public', result, mode: 'Team', rankedType: 'unranked', playerTeams: 'Quads', map: 'World' })
+  const member = (publicId: string, games: ReturnType<typeof game>[]) => ({ publicId, name: publicId, cynGames: games }) as unknown as MemberStats
+
+  it('lists only games with two or more members, newest first, with the share per player', () => {
+    const A = member('A', [game('old', '2026-11-10T18:00:00Z'), game('new', '2026-12-05T18:00:00Z', 'defeat'), game('solo', '2026-12-06T18:00:00Z')])
+    const B = member('B', [game('old', '2026-11-10T18:00:00Z'), game('new', '2026-12-05T18:00:00Z', 'defeat')])
+    const ledger = new Map([['new', { won: false, score: 3, ratioBefore: null, ratioAfter: null }]])
+    const list = recentCountedGames([A, B], ledger, from, to)
+    expect(list.map((g) => g.gameId)).toEqual(['new', 'old'])
+    expect(list[0]).toMatchObject({ won: false, share: -1.5, triple: true })
+    expect(list[0].players.map((p) => p.id)).toEqual(['A', 'B'])
+    expect(list[1]).toMatchObject({ won: true, share: null, triple: false })
+    expect(recentCountedGames([A, B], ledger, from, to, 1)).toHaveLength(1)
   })
 })

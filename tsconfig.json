@@ -272,6 +272,9 @@
     },
     {
       "path": "./src/vendor/openfront-core-ca94d70"
+    },
+    {
+      "path": "./src/vendor/openfront-core-4c138a3"
     }
   ]
 }

@@ -130,6 +130,7 @@ export const KNOWN_ENGINE_COMMITS = [
   'b73086031c1f2a42d468207b9a66ad6895585b12',
   'b6cf48a1f2a77531e1e42b17e82b757c2f0e020f',
   'ca94d7040cb3940d4c5cbc587ae5c7dbcb81865b',
+  '4c138a3412359a0510dae4f75bd31e669fe8b770',
 ] as const
 export type EngineCommit = (typeof KNOWN_ENGINE_COMMITS)[number]
 
@@ -166,6 +167,7 @@ export const PACKAGE_LAYOUT_COMMITS = [
   'b73086031c1f2a42d468207b9a66ad6895585b12',
   'b6cf48a1f2a77531e1e42b17e82b757c2f0e020f',
   'ca94d7040cb3940d4c5cbc587ae5c7dbcb81865b',
+  '4c138a3412359a0510dae4f75bd31e669fe8b770',
 ] as const
 const usesPackageLayout = (commit: string) => (PACKAGE_LAYOUT_COMMITS as readonly string[]).includes(commit)
 
@@ -335,6 +337,8 @@ async function loadCreateGameRunner(commit: EngineCommit) {
       return (await import('../vendor/openfront-core-b6cf48a/src/core/GameRunner')).createGameRunner
     case 'ca94d7040cb3940d4c5cbc587ae5c7dbcb81865b':
       return (await import('../vendor/openfront-core-ca94d70/src/core/GameRunner')).createGameRunner
+    case '4c138a3412359a0510dae4f75bd31e669fe8b770':
+      return (await import('../vendor/openfront-core-4c138a3/src/core/GameRunner')).createGameRunner
   }
 }
 

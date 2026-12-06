@@ -148,6 +148,8 @@ export default function Collection() {
   const [message, setMessage] = useState<string | null>(null)
   const [filter, setFilter] = useState<Rarity | 'all'>('all')
   const [showAll, setShowAll] = useState(false)
+  // "Not collected yet": also show the cards of the members this collection is still missing (dimmed), after the collected ones
+  const [showMissing, setShowMissing] = useState(false)
   const [now, setNow] = useState(Date.now())
   const [grantTo, setGrantTo] = useState('')
   const [grantCount, setGrantCount] = useState(1)
@@ -210,7 +212,7 @@ export default function Collection() {
 
   // the pictures of the members whose cards are shown (the collection and a booster that was just opened)
   // each member is asked for once: a member without a picture gets no entry in avatars and must not be asked for again and again
-  const wanted = useMemo(() => [...new Set([...(collection?.cards ?? []).map((c) => c.card_id), ...(opened ?? []).map((c) => c.card_id)])].filter((x) => !avatars[x] && !asked.current.has(x)), [collection, opened, avatars])
+  const wanted = useMemo(() => [...new Set([...(collection?.cards ?? []).map((c) => c.card_id), ...(opened ?? []).map((c) => c.card_id), ...(showMissing ? [...(cards?.keys() ?? [])] : [])])].filter((x) => !avatars[x] && !asked.current.has(x)), [collection, opened, avatars, showMissing, cards])
   useEffect(() => {
     if (wanted.length === 0) return
     for (const x of wanted) asked.current.add(x)
@@ -262,7 +264,14 @@ export default function Collection() {
     .filter((c) => filter === 'all' || c.rarity === filter)
     .filter((c) => cards.has(c.card_id))
     .sort((a, b) => RARITIES.indexOf(b.rarity) - RARITIES.indexOf(a.rarity) || (cards.get(b.card_id)?.overall ?? 0) - (cards.get(a.card_id)?.overall ?? 0))
-  const shown = showAll ? list : list.slice(0, TILES_SHOWN)
+  // the members whose card is not in this collection yet (for the chosen rarity: not collected in that rarity), best card first
+  const have = new Set(all.filter((c) => filter === 'all' || c.rarity === filter).map((c) => c.card_id))
+  const missing = [...cards.values()].filter((c) => !have.has(c.publicId)).sort((a, b) => b.overall - a.overall)
+  const tiles: { card: PlayerCardData; rarity: Rarity; n: number; missing: boolean }[] = [
+    ...list.map((c) => ({ card: cards.get(c.card_id)!, rarity: c.rarity, n: c.n, missing: false })),
+    ...(showMissing ? missing.map((card) => ({ card, rarity: filter === 'all' ? ('common' as Rarity) : filter, n: 0, missing: true })) : []),
+  ]
+  const shown = showAll ? tiles : tiles.slice(0, TILES_SHOWN)
   const canOpen = boostersReady(state) > 0
 
   return (
@@ -365,18 +374,30 @@ export default function Collection() {
               </span>
             </button>
           ))}
+          <button type="button" onClick={() => { setShowMissing((v) => !v); setShowAll(false) }} aria-pressed={showMissing} className={`ml-auto rounded-full border px-3 py-1 ${showMissing ? 'border-accent bg-accent/15 text-accent-light' : 'border-base-600 text-slate-400 hover:text-white'}`}>
+            {showMissing ? (de ? 'Nicht gesammelte ausblenden' : 'Hide not collected') : de ? `Nicht gesammelte zeigen (${missing.length})` : `Show not collected (${missing.length})`}
+          </button>
         </div>
-        {all.length === 0 ? (
+        {all.length === 0 && !showMissing ? (
           <p className="panel px-5 py-10 text-center text-sm text-slate-500">{isOwn ? (de ? 'Noch keine Karten. Öffne deinen ersten Booster!' : 'No cards yet. Open your first booster!') : de ? 'Noch keine Karten gesammelt.' : 'No cards collected yet.'}</p>
         ) : (
           <>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4">
-              {shown.map((c: CollectedCard) => {
-                const card = cards.get(c.card_id)!
+              {shown.map((c) => {
+                const card = c.card
+                if (c.missing)
+                  return (
+                    <div key={`missing-${card.publicId}-${c.rarity}`} className="relative" title={de ? 'Noch nicht gesammelt' : 'Not collected yet'}>
+                      <div className="relative rounded-xl opacity-40 grayscale">
+                        <CardCanvas card={card} look={RARITY_LOOK[c.rarity]} label={filter === 'all' ? undefined : rarityName(c.rarity, false).toUpperCase()} scale={0.55} avatar={avatars[card.publicId]} className="w-full rounded-xl" />
+                      </div>
+                      <span className="absolute inset-x-0 bottom-2 text-center text-[10px] font-bold uppercase tracking-wide text-slate-300">{de ? 'Fehlt noch' : 'Missing'}</span>
+                    </div>
+                  )
                 return (
-                  <div key={`${c.card_id}-${c.rarity}`} className={`relative ${c.rarity === 'ultra' ? 'reveal-ultra' : c.rarity === 'legendary' ? 'reveal-legendary' : ''}`}>
+                  <div key={`${card.publicId}-${c.rarity}`} className={`relative ${c.rarity === 'ultra' ? 'reveal-ultra' : c.rarity === 'legendary' ? 'reveal-legendary' : ''}`}>
                     <div className="reveal-card relative rounded-xl">
-                      <CardCanvas card={card} look={RARITY_LOOK[c.rarity]} label={rarityName(c.rarity, false).toUpperCase()} scale={0.55} avatar={avatars[c.card_id]} className="w-full rounded-xl drop-shadow-[0_6px_14px_rgba(0,0,0,0.5)]" />
+                      <CardCanvas card={card} look={RARITY_LOOK[c.rarity]} label={rarityName(c.rarity, false).toUpperCase()} scale={0.55} avatar={avatars[card.publicId]} className="w-full rounded-xl drop-shadow-[0_6px_14px_rgba(0,0,0,0.5)]" />
                       {(c.rarity === 'ultra' || c.rarity === 'legendary') && (
                         <span className="reveal-fx" style={{ borderRadius: '0.75rem' }} aria-hidden>
                           <span className="reveal-shine" />
@@ -388,10 +409,10 @@ export default function Collection() {
                     {isOwn && (
                       <button
                         type="button"
-                        onClick={() => void toggleFeatured(c)}
-                        aria-pressed={featured.has(`${c.card_id}|${c.rarity}`)}
-                        title={featured.has(`${c.card_id}|${c.rarity}`) ? (de ? 'Aus dem Profil entfernen' : 'Remove from your profile') : de ? 'Im Profil zeigen' : 'Show on your profile'}
-                        className={`absolute bottom-1.5 left-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 text-sm font-bold transition-colors ${featured.has(`${c.card_id}|${c.rarity}`) ? 'border-gold bg-gold text-base-950' : 'border-slate-400 bg-base-950/80 text-transparent hover:border-gold hover:text-gold-light'}`}
+                        onClick={() => void toggleFeatured({ card_id: card.publicId, rarity: c.rarity, n: c.n, last: "" })}
+                        aria-pressed={featured.has(`${card.publicId}|${c.rarity}`)}
+                        title={featured.has(`${card.publicId}|${c.rarity}`) ? (de ? 'Aus dem Profil entfernen' : 'Remove from your profile') : de ? 'Im Profil zeigen' : 'Show on your profile'}
+                        className={`absolute bottom-1.5 left-1.5 z-10 flex h-7 w-7 items-center justify-center rounded-full border-2 text-sm font-bold transition-colors ${featured.has(`${card.publicId}|${c.rarity}`) ? 'border-gold bg-gold text-base-950' : 'border-slate-400 bg-base-950/80 text-transparent hover:border-gold hover:text-gold-light'}`}
                       >
                         ✓
                       </button>
@@ -400,10 +421,10 @@ export default function Collection() {
                 )
               })}
             </div>
-            {list.length > TILES_SHOWN && (
+            {tiles.length > TILES_SHOWN && (
               <div className="flex justify-center">
                 <button type="button" onClick={() => setShowAll((v) => !v)} className="btn-ghost text-sm">
-                  {showAll ? (de ? 'Weniger anzeigen' : 'Show less') : de ? `Alle ${list.length} anzeigen` : `Show all ${list.length}`}
+                  {showAll ? (de ? 'Weniger anzeigen' : 'Show less') : de ? `Alle ${tiles.length} anzeigen` : `Show all ${tiles.length}`}
                 </button>
               </div>
             )}

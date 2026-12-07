@@ -31,6 +31,17 @@ CREATE TABLE IF NOT EXISTS cyn_speedruns (
   verified INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS cyn_speedrun_runs (
+  game_id TEXT PRIMARY KEY,
+  openfront_id TEXT NOT NULL,
+  seconds INTEGER NOT NULL,
+  tiles3min_percent REAL,
+  spawn_seconds REAL,
+  metric_version INTEGER NOT NULL DEFAULT 2,
+  checked_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+);
+CREATE INDEX IF NOT EXISTS cyn_speedrun_runs_member ON cyn_speedrun_runs (openfront_id);
+
 CREATE TABLE IF NOT EXISTS cyn_bumps (
   openfront_id TEXT PRIMARY KEY,
   bump_count INTEGER NOT NULL DEFAULT 0,

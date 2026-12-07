@@ -123,6 +123,9 @@ export async function handleSpeedrunSubmit(request, env, ctx) {
   // Somebody else's run: one game, one member.
   const taken = await env.DB.prepare('SELECT openfront_id FROM cyn_speedruns WHERE game_id = ? AND openfront_id != ? LIMIT 1').bind(gameId, member.openfront_id).first()
   if (taken) return json(200, { ok: false, message: 'This game was already submitted by another member.' })
+  // the same for a run that is no longer a board row but is stored with the measured runs (the table exists once 003-speedrun-runs.sql was run)
+  const takenRun = await env.DB.prepare('SELECT openfront_id FROM cyn_speedrun_runs WHERE game_id = ? AND openfront_id != ? LIMIT 1').bind(gameId, member.openfront_id).first().catch(() => null)
+  if (takenRun) return json(200, { ok: false, message: 'This game was already submitted by another member.' })
 
   const queue = await readQueue(env)
   // Already waiting for the check: say so without starting the workflow once more (a loop of submits must not flood GitHub).

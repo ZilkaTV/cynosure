@@ -113,6 +113,18 @@ def add_table(name, cols, pk):
 # worker/d1/002-speedrun-verified.sql (ALTER TABLE is not repeatable, so it is not part of users-schema.sql).
 tables['cyn_speedruns']['cols'].append({'name': 'verified', 'type': 'integer', 'rest': ' not null default 0'})
 
+# Every speedrun game the engine check measured, one row per game; the board (cyn_speedruns) is derived from it. Existing databases get it from
+# worker/d1/003-speedrun-runs.sql.
+add_table('cyn_speedrun_runs', [
+    ('game_id', 'text', ' not null'),
+    ('openfront_id', 'text', ' not null'),
+    ('seconds', 'integer', ' not null'),
+    ('tiles3min_percent', 'real', ''),
+    ('spawn_seconds', 'real', ''),
+    ('metric_version', 'integer', ' not null default 2'),
+    ('checked_at', 'text', ' not null default now()'),
+], ['game_id'])
+
 # Games a member saved from the post-game report ("my profile" lists them).
 add_table('cyn_saved_games', [
     ('openfront_id', 'text', ' not null'),

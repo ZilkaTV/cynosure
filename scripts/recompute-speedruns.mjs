@@ -1,74 +1,107 @@
 #!/usr/bin/env node
-// Re-times every stored speedrun with the engine's own win check (computeWinSeconds in
-// src/lib/replaySimCore.ts) instead of "time of the last real action", which over-counted any run
-// where the player kept clicking after the win (reported: 5:34 stored vs 5:21 shown in game).
-// Safe to re-run; only rows whose time changes are written. Run via the manual workflow
-// .github/workflows/recompute-speedruns.yml (needs HOT_API_SECRET: members can only
-// change their own row through the site).
-import { createServer } from 'vite'
-import { usersDb, usersDbEnabled } from './lib/usersdb.mjs'
+// Measures every speedrun again with the CURRENT metric (SPEEDRUN_METRIC_VERSION in src/lib/replaySimCore.ts) and rebuilds the board from the runs:
+//   - the game on every board row, and every run in cyn_speedrun_runs measured with an older metric, is replayed (one fresh process per game);
+//   - time = the engine's own win check, "Tiles @ 3:00" = land share 180 s of MATCH clock after the player's spawn (not a fixed tick);
+//   - each run is stored (cyn_speedrun_runs, one row per game) and the member's board row is derived from all their runs
+//     (fastest time, highest share), see scripts/lib/speedrunBoard.mjs.
+// Safe to re-run: runs that are already measured the current way are skipped. `--dry` only prints what would change. `--all` measures every run again.
+// Run via the manual workflow .github/workflows/recompute-speedruns.yml (needs HOT_API_SECRET: members can only change their own row through the site).
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { usersDb, usersDbEnabled } from './lib/usersdb.mjs'
+import { MIN_METRIC_VERSION, boardFromRuns, memberRuns, saveRun } from './lib/speedrunBoard.mjs'
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const execFileAsync = promisify(execFile)
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const DRY = process.argv.includes('--dry')
+const ALL = process.argv.includes('--all')
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36'
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`
+const pct = (v) => (v == null ? '-' : `${v.toFixed(1)}%`)
+
+async function fetchRecord(gameId) {
+  for (const base of ['https://api.openfront.io', 'https://cynclan.com/api/of']) {
+    const res = await fetch(`${base}/public/game/${gameId}?turns=false`, { headers: { Accept: 'application/json', 'User-Agent': UA } }).catch(() => null)
+    if (res?.ok) return (await res.json()).info ?? null
+  }
+  return null
+}
+
+async function replay(gameId) {
+  try {
+    const { stdout } = await execFileAsync(process.execPath, [path.join(__dirname, 'speedrun-replay-one.mjs'), gameId], { maxBuffer: 200 * 1024 * 1024, timeout: 10 * 60_000, env: process.env })
+    const line = stdout.split(/\r?\n/).reverse().find((l) => l.startsWith('RESULT:'))
+    return line ? JSON.parse(line.slice('RESULT:'.length)) : null
+  } catch (err) {
+    console.error(`  ${gameId}: replay process failed: ${String(err.message ?? err).split(/\r?\n/)[0].slice(0, 160)}`)
+    return null
+  }
+}
 
 async function main() {
   if (!usersDbEnabled()) throw new Error('HOT_API_SECRET missing')
-  const supabase = usersDb
-  const { data: rows, error } = await supabase.from('cyn_speedruns').select('openfront_id, game_id, seconds, tiles3min_percent')
+  const { data: board, error } = await usersDb.from('cyn_speedruns').select('openfront_id, game_id, seconds, tiles3min_percent')
   if (error) throw error
+  const { data: runRows, error: runsErr } = await usersDb.from('cyn_speedrun_runs').select('game_id, openfront_id, seconds, tiles3min_percent, metric_version')
+  const haveRunsTable = !runsErr
+  if (!haveRunsTable) console.log('NOTE: table cyn_speedrun_runs does not exist yet (worker/d1/003-speedrun-runs.sql) - only the board rows are re-measured.')
 
-  const server = await createServer({ root: ROOT, server: { middlewareMode: false, port: 0 } })
-  await server.listen()
-  const origin = `http://localhost:${server.httpServer.address().port}`
-  const realFetch = globalThis.fetch
-  globalThis.fetch = async (u, opts) => {
-    if (typeof u === 'string' && u.startsWith('/api/')) {
-      const res = await realFetch(origin + u, opts)
-      return res.status === 403 ? realFetch(`https://cynclan.com${u}`, opts) : res // see backfill-tile-stats.mjs
+  // the games to measure: every board game plus every stored run of an older metric
+  const todo = new Map() // game_id -> member
+  for (const r of board) if (ALL || !(runRows ?? []).some((x) => x.game_id === r.game_id && (x.metric_version ?? 1) >= MIN_METRIC_VERSION)) todo.set(r.game_id, r.openfront_id)
+  for (const r of runRows ?? []) if (ALL || (r.metric_version ?? 1) < MIN_METRIC_VERSION) todo.set(r.game_id, r.openfront_id)
+  console.log(`${board.length} board rows, ${runRows?.length ?? 0} stored runs, ${todo.size} game(s) to measure${DRY ? ' (dry run)' : ''}`)
+
+  let measured = 0
+  let failed = 0
+  const touched = new Set()
+  for (const [gameId, memberId] of todo) {
+    const info = await fetchRecord(gameId)
+    const winner = info?.players?.find((p) => p.clientID === info.winner?.[1])
+    if (!winner || winner.publicID !== memberId) {
+      console.log(`${memberId} ${gameId}: record unreadable or the winner is not the member - kept as it is`)
+      failed++
+      continue
     }
-    return realFetch(u, opts)
+    const out = await replay(gameId)
+    if (!out || out.error || out.winSeconds == null) {
+      console.log(`${memberId} ${gameId}: not replayable (${out?.error ?? 'no winner found'}) - kept as it is`)
+      failed++
+      continue
+    }
+    const seconds = Math.floor(out.winSeconds)
+    const tiles = out.tilePercentByClientId?.[winner.clientID] ?? null
+    const old = (runRows ?? []).find((x) => x.game_id === gameId) ?? board.find((x) => x.game_id === gameId)
+    console.log(`${memberId} ${gameId}: ${old ? `${fmt(old.seconds)} ${pct(old.tiles3min_percent)}` : 'new'} -> ${fmt(seconds)} ${pct(tiles)} (spawned after ${out.spawnTick != null ? (out.spawnTick / 10).toFixed(1) : '?'} s)`)
+    measured++
+    touched.add(memberId)
+    if (DRY) continue
+    if (!haveRunsTable) {
+      // no runs table yet: correct the board row itself (its game is the only one that can be measured)
+      const { error: upErr } = await usersDb.from('cyn_speedruns').update({ seconds, tiles3min_percent: tiles }).eq('openfront_id', memberId).eq('game_id', gameId)
+      if (upErr) throw upErr
+      continue
+    }
+    await saveRun(usersDb, { game_id: gameId, openfront_id: memberId, seconds, tiles3min_percent: tiles, spawn_seconds: out.spawnTick != null ? out.spawnTick / 10 : null, metric_version: out.metricVersion ?? 2 })
   }
 
+  // rebuild the board row of every touched member from their runs
   let changed = 0
-  let skipped = 0
-  try {
-    const core = await server.ssrLoadModule('/src/lib/replaySimCore.ts')
-    const speedruns = await server.ssrLoadModule('/src/lib/speedruns.ts')
-    for (const row of rows) {
-      // Same pass the site does on submission: win time + land share at the 3:00 mark (tick 1900 = 3 min + 100-tick spawn phase).
-      const metrics = await core.computeSpeedrunMetrics(row.game_id, 1900)
-      if (!metrics || metrics.winSeconds == null) {
-        console.log(`${row.openfront_id} ${row.game_id}: not replayable, kept ${fmt(row.seconds)}`)
-        skipped++
-        continue
-      }
-      // Report-only: stored runs that break the standard-settings rules (see checkSpeedrunConfig). Nothing is deleted here.
-      const cfgRes = await fetch(`/api/of/public/game/${encodeURIComponent(row.game_id)}?turns=false`)
-      const cfg = cfgRes.ok ? (await cfgRes.json()).info?.config : undefined
-      const problem = speedruns.checkSpeedrunConfig(cfg)
-      if (problem) console.log(`RULE VIOLATION ${row.openfront_id} ${row.game_id}: ${problem}`)
-      const seconds = Math.floor(metrics.winSeconds)
-      const update = {}
-      if (seconds !== row.seconds) update.seconds = seconds
-      // Rules met and the time read from the engine replay: the run counts as verified.
-      if (!problem) update.verified = true
-      // Fill in a missing "Tiles @ 3min" (a replay that failed in the browser used to leave it empty). The
-      // tile share belongs to the winner of the stored game, i.e. the member's own run.
-      const percents = Object.values(metrics.tilePercentByClientId ?? {})
-      const winnerShare = percents.length ? Math.max(...percents) : null
-      if (row.tiles3min_percent == null && winnerShare != null) update.tiles3min_percent = winnerShare
-      if (Object.keys(update).length === 0) continue
-      const { error: upErr } = await supabase.from('cyn_speedruns').update(update).eq('openfront_id', row.openfront_id).eq('game_id', row.game_id)
+  if (!DRY && haveRunsTable) {
+    for (const memberId of touched) {
+      const row = board.find((b) => b.openfront_id === memberId)
+      const next = boardFromRuns(await memberRuns(usersDb, memberId), null)
+      if (!next) continue
+      if (row && row.game_id === next.game_id && row.seconds === next.seconds && row.tiles3min_percent === next.tiles3min_percent) continue
+      const { error: upErr } = await usersDb.from('cyn_speedruns').update({ game_id: next.game_id, seconds: next.seconds, tiles3min_percent: next.tiles3min_percent }).eq('openfront_id', memberId)
       if (upErr) throw upErr
-      console.log(`${row.openfront_id} ${row.game_id}: ${fmt(row.seconds)} -> ${fmt(seconds)}${update.tiles3min_percent != null ? `, tiles@3min ${update.tiles3min_percent.toFixed(1)}%` : ''}`)
+      console.log(`board ${memberId}: ${row ? `${fmt(row.seconds)} ${pct(row.tiles3min_percent)}` : 'new'} -> ${fmt(next.seconds)} ${pct(next.tiles3min_percent)}`)
       changed++
     }
-  } finally {
-    await server.close()
   }
-  console.log(JSON.stringify({ runs: rows.length, changed, notReplayable: skipped }))
+  console.log(JSON.stringify({ games: todo.size, measured, failed, boardChanged: changed }))
 }
 
 main().catch((e) => {

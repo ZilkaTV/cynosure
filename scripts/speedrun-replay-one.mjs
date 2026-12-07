@@ -32,13 +32,11 @@ globalThis.fetch = async (url, opts) => {
 let exitCode = 0
 try {
   const core = await server.ssrLoadModule('/src/lib/replaySimCore.ts')
-  const of = await server.ssrLoadModule('/src/lib/openfront.ts')
-  const tilesAtTick = 3 * 60 * 10 + of.SINGLEPLAYER_SPAWN_PHASE_TURNS
   const commit = await core.resolveEngineCommit(gameId).catch(() => null)
   if (!commit) console.log('RESULT:' + JSON.stringify({ error: 'no_commit' }))
   else {
-    const metrics = await core.computeSpeedrunMetrics(gameId, tilesAtTick).catch(() => null)
-    console.log('RESULT:' + JSON.stringify(metrics ? { commit, ...metrics } : { error: 'replay_failed' }))
+    const metrics = await core.computeSpeedrunMetrics(gameId, 180).catch(() => null)
+    console.log('RESULT:' + JSON.stringify(metrics ? { commit, metricVersion: core.SPEEDRUN_METRIC_VERSION, ...metrics } : { error: 'replay_failed' }))
   }
 } catch (err) {
   console.error('speedrun-replay-one failed:', err)

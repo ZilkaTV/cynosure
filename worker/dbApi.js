@@ -105,6 +105,7 @@ const RULES = {
   },
   // Written only by the verification job (service access): see worker/speedrun.js.
   cyn_speedruns: { read: PUBLIC },
+  cyn_speedrun_runs: { read: PUBLIC }, // every measured run (one per game), same writer
   cyn_xp: { read: PUBLIC, insert: insertOwn('openfront_id'), update: own('openfront_id') },
   cyn_quest_claims: { read: PUBLIC, insert: insertOwn('openfront_id') },
   cyn_kudos: {

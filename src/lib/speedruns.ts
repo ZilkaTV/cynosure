@@ -21,19 +21,11 @@ export const SPEEDRUN_RULE = 'Solo game · Map Australia · No Nations'
 // with its own attempts counter - it rides along with whichever submission
 // happens to improve it.
 //
-// The player's own in-game clock reads "3:00" only after the spawn-phase
-// countdown has already run (see SINGLEPLAYER_SPAWN_PHASE_TURNS in
-// openfront.ts - the same 100-turn/10s offset that had to be subtracted for
-// speedrun *timing*, here added instead since this is the reverse
-// direction: converting a displayed time back to a raw tick). Every
-// speedrun submission is a Singleplayer game (verifySpeedrun requires it),
-// so this offset always applies, unconditionally. Confirmed against both
-// real submitted runs via the openfront-tools.frozenpenguin.media replay
-// viewer's own "Besitz" (% owned) readout at its displayed 03:00 mark: raw
-// tick 1800 (no offset) gave implausible ~9% for both, while tick 1900
-// (with the offset) landed within about a percentage point of the
-// viewer's own 11.0%/10.7%.
-// (the 3:00 checkpoint tick is computed by scripts/speedrun-replay-one.mjs, which runs the engine in the cloud)
+// "3:00" is the player's own match clock: it starts when the player picks the spawn (in a solo game that ends the spawn phase, anywhere
+// between tick 0 and tick 100), NOT at a fixed tick. A fixed tick 1900 measured a player who spawned early too late (inflated share) and one who
+// spawned late too early. The replay therefore reads the share exactly 180 s of match clock after the spawn (scripts/speedrun-replay-one.mjs,
+// SPEEDRUN_METRIC_VERSION 2 in replaySimCore.ts). Every checked run is stored in cyn_speedrun_runs (one row per game) and this table's row is
+// derived from them: fastest run = time, best share of all runs = Tiles @ 3:00 (scripts/lib/speedrunBoard.mjs).
 
 export interface SpeedrunEntry {
   openfront_id: string

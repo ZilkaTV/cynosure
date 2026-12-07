@@ -20,7 +20,7 @@ interface RequestMsg {
   gameId: string
   // Speedrun submissions (src/lib/speedruns.ts) start their OWN instance of this worker per submission and ask
   // for the win time + land share at a checkpoint tick in a single pass; no other message carries this field.
-  speedrunTilesAtTick?: number
+  speedrunTilesAtSeconds?: number
 }
 
 // Requests are processed strictly one at a time, never interleaved. The
@@ -34,9 +34,9 @@ interface RequestMsg {
 let queue: Promise<unknown> = Promise.resolve()
 
 self.onmessage = (e: MessageEvent<RequestMsg>) => {
-  const { gameId, speedrunTilesAtTick } = e.data
-  if (speedrunTilesAtTick !== undefined) {
-    void computeSpeedrunMetrics(gameId, speedrunTilesAtTick, (tick, totalTicks) => self.postMessage({ type: 'speedrun-progress', tick, totalTicks })).then((result) => self.postMessage({ type: 'speedrun-result', result }))
+  const { gameId, speedrunTilesAtSeconds } = e.data
+  if (speedrunTilesAtSeconds !== undefined) {
+    void computeSpeedrunMetrics(gameId, speedrunTilesAtSeconds, (tick, totalTicks) => self.postMessage({ type: 'speedrun-progress', tick, totalTicks })).then((result) => self.postMessage({ type: 'speedrun-result', result }))
     return
   }
   queue = queue.then(() =>

@@ -1027,11 +1027,28 @@ export async function computeWinSeconds(gameId: string): Promise<number | null> 
   }
 }
 
+/**
+ * Version of how a speedrun's numbers are measured. Stored with every run (cyn_speedrun_runs.metric_version) so a run measured the old way can be found and
+ * measured again.
+ *   1 = "Tiles @ 3:00" read at raw tick 1900 (assumed the match clock always starts at tick 100) - WRONG: in a solo game the match clock starts when the player
+ *       picks the spawn (SpawnExecution ends the spawn phase), anywhere between tick 0 and 100. A player who spawned quickly was measured too late
+ *       (inflated share), one who spawned late too early.
+ *   2 = "Tiles @ 3:00" read exactly 180 s of match clock (1800 ticks) after the spawn phase ended.
+ */
+export const SPEEDRUN_METRIC_VERSION = 2
+
+/** Seconds of match clock at a replay tick: 0 during the spawn phase, then (tick - tick the spawn phase ended) / 10. `startedAtTick` = null while still in the spawn phase. */
+export function matchSeconds(tick: number, startedAtTick: number | null): number {
+  return startedAtTick == null ? 0 : Math.max(0, tick - startedAtTick) / 10
+}
+
 export interface SpeedrunReplayMetrics {
   /** In-game clock when the engine's win check fired (null if no winner was declared in the log). */
   winSeconds: number | null
-  /** clientID -> land share (%) at `tilesAtTick`; null if the game was decided before that tick. */
+  /** clientID -> land share (%) at `tilesAtSeconds` of match clock; null if the game was decided before that moment. */
   tilePercentByClientId: Record<string, number> | null
+  /** Replay tick at which the match clock started (the player's spawn, end of the spawn phase); null if it never did. */
+  spawnTick: number | null
   /** How often the game was paused up to the win (a pause stops the game clock; it explains a real time above the game time). */
   pauses: number
 }
@@ -1046,16 +1063,19 @@ export interface SpeedrunReplayMetrics {
  */
 export async function computeSpeedrunMetrics(
   gameId: string,
-  tilesAtTick: number,
+  /** match-clock seconds (counted from the player's spawn) at which every player's land share is read, e.g. 180 for "Tiles @ 3:00" */
+  tilesAtSeconds: number,
   onProgress?: (tick: number, totalTicks: number) => void,
 ): Promise<SpeedrunReplayMetrics | null> {
   try {
     const loaded = await loadRunner(gameId)
     if (!loaded) return null
     const { runner, lastTick } = loaded
-    const game = runner.game as unknown as { elapsedGameSeconds?: () => number; isPaused?: () => boolean }
+    const game = runner.game as unknown as { elapsedGameSeconds?: () => number; isPaused?: () => boolean; inSpawnPhase?: () => boolean }
     const totalLandTiles = runner.game.map().numLandTiles()
     let tilePercentByClientId: Record<string, number> | null = null
+    // The match clock starts when the spawn phase ends. Engine trees that cannot say so fall back to the fixed 100-tick phase.
+    let startedAtTick: number | null = game.inSpawnPhase ? null : 100
     let tick = 0
     let pauses = 0
     let wasPaused = false
@@ -1065,7 +1085,8 @@ export async function computeSpeedrunMetrics(
       if (paused && !wasPaused) pauses++
       wasPaused = paused
       if (onProgress && tick % 100 === 0) onProgress(tick, lastTick)
-      if (tick === tilesAtTick) {
+      if (startedAtTick == null && game.inSpawnPhase && !game.inSpawnPhase()) startedAtTick = tick
+      if (tilePercentByClientId == null && startedAtTick != null && (game.elapsedGameSeconds ? game.elapsedGameSeconds() : matchSeconds(tick, startedAtTick)) >= tilesAtSeconds) {
         const denom = Math.max(1, totalLandTiles - runner.game.numTilesWithFallout())
         const percents: Record<string, number> = {}
         for (const player of runner.game.players()) {
@@ -1076,13 +1097,14 @@ export async function computeSpeedrunMetrics(
       }
       if (runner.game.getWinner()) {
         return {
-          winSeconds: game.elapsedGameSeconds ? game.elapsedGameSeconds() : Math.max(0, tick - 100) / 10,
+          winSeconds: game.elapsedGameSeconds ? game.elapsedGameSeconds() : matchSeconds(tick, startedAtTick ?? 100),
           tilePercentByClientId,
+          spawnTick: startedAtTick,
           pauses,
         }
       }
     }
-    return { winSeconds: null, tilePercentByClientId, pauses }
+    return { winSeconds: null, tilePercentByClientId, spawnTick: startedAtTick, pauses }
   } catch (err) {
     console.error('Speedrun replay failed', err)
     return null

@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { hotEnabled, hotGetBlob, hotPutBlob } from './lib/hotstore.mjs'
 import { usersDb } from './lib/usersdb.mjs'
 import { checkGameSpeed } from '../worker/speedCheck.mjs'
+import { boardFromRuns, memberRuns, saveRun } from './lib/speedrunBoard.mjs'
 
 const execFileAsync = promisify(execFile)
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
@@ -68,26 +69,35 @@ async function handle(item) {
   const speedProblem = checkGameSpeed(info, out.winSeconds, typeof out.pauses === 'number' ? out.pauses : null)
   if (speedProblem) return void refuse(speedProblem)
   const seconds = Math.floor(out.winSeconds)
+  // "Tiles @ 3:00" is read 180 s of MATCH clock after the player's spawn (not at a fixed tick), see SPEEDRUN_METRIC_VERSION.
   const tiles = out.tilePercentByClientId?.[winner.clientID] ?? null
-
-  const { data: existing } = await usersDb.from('cyn_speedruns').select('seconds, attempts, tiles3min_percent').eq('openfront_id', item.openfront_id).maybeSingle()
-  const attempts = (existing?.attempts ?? 0) + 1
-  const bestTiles = tiles != null && (existing?.tiles3min_percent == null || tiles > existing.tiles3min_percent) ? tiles : (existing?.tiles3min_percent ?? null)
   const now = new Date().toISOString()
-  if (existing && existing.seconds <= seconds) {
-    await usersDb.from('cyn_speedruns').update({ attempts, submitted_at: now, tiles3min_percent: bestTiles }).eq('openfront_id', item.openfront_id)
-    Object.assign(item, { status: 'done', seconds, message: `Verified (${seconds} s), but your current best (${existing.seconds} s) is faster.`, done_at: now })
-    return
-  }
+
+  // Every checked run is kept (one row per game); the board row is derived from all of them.
+  const run = { game_id: item.game_id, openfront_id: item.openfront_id, seconds, tiles3min_percent: tiles, spawn_seconds: out.spawnTick != null ? out.spawnTick / 10 : null, metric_version: out.metricVersion ?? 2 }
+  const stored = await saveRun(usersDb, run)
+
+  const { data: existing } = await usersDb.from('cyn_speedruns').select('game_id, seconds, attempts, tiles3min_percent').eq('openfront_id', item.openfront_id).maybeSingle()
+  const attempts = (existing?.attempts ?? 0) + 1
+  const newBest = !existing || seconds < existing.seconds
+  // The board row: the fastest run and the best land share. Without the runs table (not created yet) the old rule applies: the faster time
+  // wins and the higher of the stored and the new share is kept.
+  const fromRuns = stored ? boardFromRuns(await memberRuns(usersDb, item.openfront_id), existing) : null
+  const best = fromRuns ?? (newBest ? { game_id: item.game_id, seconds } : { game_id: existing.game_id, seconds: existing.seconds })
+  const bestTiles = fromRuns ? fromRuns.tiles3min_percent : tiles != null && (existing?.tiles3min_percent == null || tiles > existing.tiles3min_percent) ? tiles : (existing?.tiles3min_percent ?? null)
   const { error } = await usersDb.from('cyn_speedruns').upsert(
-    { openfront_id: item.openfront_id, game_id: item.game_id, seconds, attempts, submitted_at: now, tiles3min_percent: bestTiles, verified: true },
+    { openfront_id: item.openfront_id, game_id: best.game_id, seconds: best.seconds, attempts, submitted_at: now, tiles3min_percent: bestTiles, verified: true },
     { onConflict: 'openfront_id' },
   )
   if (error) {
     console.error(`  ${item.game_id}: saving failed:`, error.message)
     return // stays pending, tried again next run
   }
-  Object.assign(item, { status: 'done', seconds, message: `New best time: ${seconds} s - verified by the engine.`, done_at: now })
+  if (!newBest) {
+    Object.assign(item, { status: 'done', seconds, message: `Verified (${seconds} s), but your current best (${existing.seconds} s) is faster.${tiles != null ? ` Tiles @ 3:00: ${tiles.toFixed(1)} %.` : ''}`, done_at: now })
+    return
+  }
+  Object.assign(item, { status: 'done', seconds, message: `New best time: ${seconds} s - verified by the engine.${tiles != null ? ` Tiles @ 3:00: ${tiles.toFixed(1)} %.` : ''}`, done_at: now })
 }
 
 const startedAt = Date.now()

@@ -3,8 +3,8 @@
 // or written to OpenFront. Logos and banners a "leader" sets in the demo stay in this browser (localStorage).
 
 export type ClanKind = 'clan' | 'community'
-/** Communities are either a country / language (nation) or belong to a YouTuber / streamer (creator). */
-export type CommunityType = 'nation' | 'creator'
+/** Communities are a country / language (nation), belong to a YouTuber / streamer (creator) or are something else (other, e.g. map makers). */
+export type CommunityType = 'nation' | 'creator' | 'other'
 
 export interface DemoMember {
   name: string
@@ -61,12 +61,14 @@ export interface ClanRule {
 /** What a clan asks of applicants (the leader sets it in Manage). */
 export interface ClanReqs {
   minWins?: number
+  /** Prestige counts before level: prestige 2 / level 5 is above prestige 0 / level 70, because the level starts over with every prestige. */
+  minPrestige?: number
   minLevel?: number
   /** Applicants have to write a short message to the leaders. */
   message?: boolean
 }
 /** The player the demo shows the page to: used to check the requirements of a clan. */
-export const VIEWER = { wins: 124, level: 70 }
+export const VIEWER = { wins: 124, prestige: 0, level: 70 }
 /** The leader sets a cap tax between 0 and 10 percent, collected per day, week or month. */
 export const TAX_MAX = 10
 export type TaxPeriod = 'day' | 'week' | 'month'
@@ -257,6 +259,21 @@ export const DEMO_CLANS: DemoClan[] = [
     logo: '/community/nl-logo.svg',
     banner: '/community/nl-banner.svg',
     roster: roster('Dutch Lead', [['Mod One', 300], ['Mod Two', 260], ['Follower A', 120], ['Follower B', 90]]),
+  },
+  {
+    tag: 'MAPS',
+    name: 'Map Makers Community',
+    kind: 'community',
+    type: 'other',
+    members: 640,
+    open: true,
+    boosted: false,
+    plutonium: 90,
+    caps: 24_300,
+    elo: 1390,
+    description: { de: 'Alle, die eigene OpenFront-Maps bauen und testen.', en: 'Everyone who builds and tests their own OpenFront maps.' },
+    hue: 140,
+    roster: roster('Map Lead', [['Mod One', 120], ['Mod Two', 90], ['Follower A', 40], ['Follower B', 25]]),
   },
   {
     tag: 'CYN',
@@ -455,7 +472,7 @@ export const DEMO_CLANS: DemoClan[] = [
     members: 8,
     slots: 10,
     rules: [{ title: 'Top players only' }],
-    reqs: { minWins: 2000, minLevel: 80, message: true },
+    reqs: { minWins: 2000, minPrestige: 2, minLevel: 5, message: true },
     open: false,
     boosted: false,
     plutonium: 60,

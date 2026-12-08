@@ -723,6 +723,7 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
   const linksOk = urlOk(yt) && urlOk(tw)
   const [rulesText, setRulesText] = useState(rules.map((r) => (r.text ? `${r.title} | ${r.text}` : r.title)).join('\n'))
   const [minWins, setMinWins] = useState(String(reqs.minWins ?? 0))
+  const [minPrestige, setMinPrestige] = useState(String(reqs.minPrestige ?? 0))
   const [minLevel, setMinLevel] = useState(String(reqs.minLevel ?? 0))
   const [needMsg, setNeedMsg] = useState(!!reqs.message)
   const ruleLines = rulesText.split('\n').map((l) => l.trim()).filter(Boolean)
@@ -811,10 +812,14 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
             <Label>{de ? 'Regeln (eine pro Zeile: Titel | Erklärung)' : 'Rules (one per line: title | explanation)'}</Label>
             <textarea value={rulesText} onChange={(e) => setRulesText(e.target.value)} rows={4} className={`${inputCls} ${rulesOk ? 'border-white/10' : 'border-red-500/70'}`} />
             <Label>{de ? 'Voraussetzungen für Bewerber' : 'Requirements for applicants'}</Label>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-3">
               <label className="space-y-1">
                 <span className="text-xs text-zinc-400">{de ? 'Siege (mindestens)' : 'Wins (minimum)'}</span>
                 <input type="number" min={0} max={100000} value={minWins} onChange={(e) => setMinWins(e.target.value)} className={`${inputCls} border-white/10`} />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs text-zinc-400">{de ? 'Prestige (mindestens)' : 'Prestige (minimum)'}</span>
+                <input type="number" min={0} max={10} value={minPrestige} onChange={(e) => setMinPrestige(e.target.value)} className={`${inputCls} border-white/10`} />
               </label>
               <label className="space-y-1">
                 <span className="text-xs text-zinc-400">{de ? 'Level (mindestens)' : 'Level (minimum)'}</span>
@@ -825,7 +830,7 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
               <input type="checkbox" checked={needMsg} onChange={(e) => setNeedMsg(e.target.checked)} />
               {de ? 'Bewerber müssen eine Nachricht schreiben' : 'Applicants must write a message'}
             </label>
-            <button type="button" disabled={!rulesOk} onClick={() => onRules(parsedRules, { minWins: num(minWins, 100000) || undefined, minLevel: num(minLevel, 100) || undefined, message: needMsg || undefined })} className={`${btnPrimary} w-full`} style={{ backgroundColor: BLUE }}>
+            <button type="button" disabled={!rulesOk} onClick={() => onRules(parsedRules, { minWins: num(minWins, 100000) || undefined, minPrestige: num(minPrestige, 10) || undefined, minLevel: num(minLevel, 100) || undefined, message: needMsg || undefined })} className={`${btnPrimary} w-full`} style={{ backgroundColor: BLUE }}>
               {de ? 'Speichern' : 'Save'}
             </button>
           </Card>
@@ -967,7 +972,7 @@ export default function DevClans() {
   const [gameQuery, setGameQuery] = useState('')
   const [donTab, setDonTab] = useState<'recent' | 'top' | 'payouts'>('recent')
   const [donFilter, setDonFilter] = useState<'all' | 'caps' | 'plutonium'>('all')
-  const [commFilter, setCommFilter] = useState<'all' | 'nation' | 'creator'>('all')
+  const [commFilter, setCommFilter] = useState<'all' | 'nation' | 'creator' | 'other'>('all')
   const [sortBy, setSortBy] = useState<'role' | 'name' | 'wins'>('role')
   const [sortDesc, setSortDesc] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -1099,7 +1104,14 @@ export default function DevClans() {
     const r = reqsOf(c)
     const out: { id: string; text: string; ok: boolean }[] = []
     if (r.minWins) out.push({ id: 'wins', ok: VIEWER.wins >= r.minWins, text: de ? `Mindestens ${fmtNum(r.minWins)} Siege (du hast ${fmtNum(VIEWER.wins)})` : `At least ${fmtNum(r.minWins)} wins (you have ${fmtNum(VIEWER.wins)})` })
-    if (r.minLevel) out.push({ id: 'level', ok: VIEWER.level >= r.minLevel, text: de ? `Mindestens Level ${r.minLevel} (du hast ${VIEWER.level})` : `At least level ${r.minLevel} (you have ${VIEWER.level})` })
+    if (r.minPrestige || r.minLevel) {
+      // prestige counts first: the level starts over with every prestige
+      const needP = r.minPrestige ?? 0
+      const needL = r.minLevel ?? 0
+      const ok = VIEWER.prestige > needP || (VIEWER.prestige === needP && VIEWER.level >= needL)
+      const show = (p: number, l: number) => (p > 0 ? `Prestige ${p}${l > 0 || p === 0 ? `, Level ${l}` : ''}` : `Level ${l}`)
+      out.push({ id: 'level', ok, text: de ? `Mindestens ${show(needP, needL)} (du hast ${show(VIEWER.prestige, VIEWER.level)})` : `At least ${show(needP, needL)} (you have ${show(VIEWER.prestige, VIEWER.level)})` })
+    }
     return out
   }
   const taxOf = (c: DemoClan): CapTax => clanState[c.tag]?.tax ?? c.tax ?? NO_TAX
@@ -1304,6 +1316,7 @@ export default function DevClans() {
                       ['all', de ? 'Alle' : 'All'],
                       ['nation', de ? 'Nationen' : 'Nations'],
                       ['creator', 'Creator'],
+                      ['other', de ? 'Andere' : 'Others'],
                     ]}
                   />
                 )}

@@ -25,10 +25,10 @@ export interface DemoClan {
   hue: number
   /** A real picture that ships with the site (otherwise the tag is shown on a square, like OpenFront does). */
   logo?: string
-  /** Channel art of a community (clans get theirs from their leader). */
+  /** Channel banner of a community (clans get theirs from their leader). */
   banner?: string
-  /** Communities belong to a YouTuber / streamer: provisional links (search pages) until the real channels are entered. */
-  channels?: { youtube: string; twitch: string }
+  /** Communities belong to a YouTuber / streamer. */
+  channels?: { youtube: string; twitch?: string }
   /** Member slots of a clan: starts at 10, the leader buys +10 for 100 Plutonium up to 100. */
   slots?: number
   discord?: string
@@ -39,15 +39,6 @@ export const CLAN_LIMIT = 100
 export const SLOT_START = 10
 export const SLOT_STEP = 10
 export const UPGRADE_COST = 100
-
-// Provisional pictures for the communities (stand-ins for the real channel avatar and channel banner of the YouTuber / streamer).
-const art = (svg: string) => `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`
-const channelLogo = (initials: string, hue: number) =>
-  art(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 70% 55%)"/><stop offset="1" stop-color="hsl(${(hue + 50) % 360} 70% 30%)"/></linearGradient></defs><rect width="100" height="100" fill="url(#g)"/><circle cx="50" cy="50" r="38" fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="3"/><text x="50" y="62" font-family="Arial,Helvetica,sans-serif" font-weight="800" font-size="34" text-anchor="middle" fill="#fff">${initials}</text></svg>`)
-const channelBanner = (hue: number) =>
-  art(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 320" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${hue} 65% 20%)"/><stop offset=".55" stop-color="hsl(${(hue + 35) % 360} 70% 38%)"/><stop offset="1" stop-color="hsl(${(hue + 70) % 360} 60% 16%)"/></linearGradient></defs><rect width="1280" height="320" fill="url(#g)"/><g fill="#fff" fill-opacity=".08"><circle cx="1050" cy="60" r="190"/><circle cx="1180" cy="290" r="130"/><circle cx="160" cy="300" r="150"/></g><g stroke="#fff" stroke-opacity=".12" stroke-width="2"><path d="M0 230 L420 120 L760 200 L1280 70" fill="none"/><path d="M0 280 L500 190 L900 260 L1280 150" fill="none"/></g></svg>`)
-const yt = (q: string) => `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`
-const tw = (q: string) => `https://www.twitch.tv/search?term=${encodeURIComponent(q)}`
 
 const roster = (leader: string, others: [string, number][]): DemoMember[] => [
   { name: leader, role: 'leader', wins: 900 },
@@ -66,9 +57,9 @@ export const DEMO_CLANS: DemoClan[] = [
     caps: 612_300,
     description: { de: 'Die Community rund um den Kanal von The Ultimus Rex. Offen für alle, die mitspielen und zuschauen wollen.', en: 'The community around the channel of The Ultimus Rex. Open to everybody who wants to play along and watch.' },
     hue: 8,
-    logo: channelLogo('TUR', 8),
-    banner: channelBanner(8),
-    channels: { youtube: yt('The Ultimus Rex'), twitch: tw('The Ultimus Rex') },
+    logo: '/community/un-logo.jpg',
+    banner: '/community/un-banner.jpg',
+    channels: { youtube: 'https://www.youtube.com/@ultimus_rex40', twitch: 'https://www.twitch.tv/ultimus_rex' },
     roster: roster('The Ultimus Rex', [['Mod One', 640], ['Mod Two', 590], ['Viewer A', 310], ['Viewer B', 280]]),
   },
   {
@@ -82,9 +73,9 @@ export const DEMO_CLANS: DemoClan[] = [
     caps: 287_900,
     description: { de: 'Die Community von The Lonely Millenial: Streams, Turniere und gemeinsame Spiele.', en: 'The community of The Lonely Millenial: streams, tournaments and games together.' },
     hue: 265,
-    logo: channelLogo('TLM', 265),
-    banner: channelBanner(265),
-    channels: { youtube: yt('The Lonely Millenial'), twitch: tw('The Lonely Millenial') },
+    logo: '/community/roys-logo.jpg',
+    banner: '/community/roys-banner.jpg',
+    channels: { youtube: 'https://www.youtube.com/@Lonely_Millennial', twitch: 'https://www.twitch.tv/lonely_millennial' },
     roster: roster('The Lonely Millenial', [['Mod One', 610], ['Mod Two', 480], ['Viewer A', 270], ['Viewer B', 240]]),
   },
   {
@@ -98,9 +89,9 @@ export const DEMO_CLANS: DemoClan[] = [
     caps: 141_500,
     description: { de: 'Die Community von DougyJR.', en: 'The community of DougyJR.' },
     hue: 140,
-    logo: channelLogo('DJR', 140),
-    banner: channelBanner(140),
-    channels: { youtube: yt('DougyJR'), twitch: tw('DougyJR') },
+    logo: '/community/jr-logo.jpg',
+    banner: '/community/jr-banner.jpg',
+    channels: { youtube: 'https://www.youtube.com/@Dougy-Jr' },
     roster: roster('The DougyJR', [['Mod One', 520], ['Mod Two', 430], ['Viewer A', 260], ['Viewer B', 210]]),
   },
   {
@@ -108,15 +99,15 @@ export const DEMO_CLANS: DemoClan[] = [
     name: 'The NVR Kn Community',
     kind: 'community',
     members: 730,
-    open: false,
+    open: true,
     boosted: false,
     plutonium: 80,
     caps: 96_800,
-    description: { de: 'Die Community von NVR Kn, nur auf Einladung.', en: 'The community of NVR Kn, invite only.' },
+    description: { de: 'Die Community von NVR Kn.', en: 'The community of NVR Kn.' },
     hue: 28,
-    logo: channelLogo('NVR', 28),
-    banner: channelBanner(28),
-    channels: { youtube: yt('NVR Kn'), twitch: tw('NVR Kn') },
+    logo: '/community/nvr-logo.jpg',
+    banner: '/community/nvr-banner.jpg',
+    channels: { youtube: 'https://www.youtube.com/@nvr_kn', twitch: 'https://www.twitch.tv/nvr_kn' },
     roster: roster('The NVR Kn', [['Mod One', 470], ['Mod Two', 390], ['Viewer A', 220], ['Viewer B', 190]]),
   },
   {

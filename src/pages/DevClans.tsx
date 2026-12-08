@@ -867,7 +867,7 @@ export default function DevClans() {
               </div>
               <Tabs<View>
                 value={view}
-                onChange={(v) => go({ view: v === 'browse' ? null : v, clan: null, tab: null })}
+                onChange={(v) => (v === 'mine' && section === 'clan' && member.clan ? go({ view: 'mine', clan: member.clan.tag, tab: 'overview' }) : go({ view: v === 'browse' ? null : v, clan: null, tab: null }))}
                 items={[
                   ...(section === 'clan' ? ([['map', de ? 'Karte (Alpha)' : 'Map (alpha)']] as [View, string][]) : []),
                   ['mine', section === 'clan' ? (de ? 'Meine Clans' : 'My clans') : de ? 'Meine Communities' : 'My communities'],
@@ -892,7 +892,7 @@ export default function DevClans() {
                 )}
                 {view !== 'map' && list.length === 0 && (
                   <p className="py-12 text-center text-sm text-zinc-500">
-                    {view === 'mine' ? (section === 'clan' ? (de ? 'Du bist in keinem Clan. Unter „Durchsuchen" kannst du einem beitreten (nur einer möglich).' : 'You are in no clan. Join one under “Browse” (only one is possible).') : de ? 'Du folgst keiner Community.' : 'You follow no community.') : de ? 'Nichts gefunden.' : 'Nothing found.'}
+                    {view === 'mine' ? (section === 'clan' ? (de ? 'Du bist in keinem Clan.' : 'You are in no clan.') : de ? 'Du folgst keiner Community.' : 'You follow no community.') : de ? 'Nichts gefunden.' : 'Nothing found.'}
                   </p>
                 )}
                 <div className="space-y-3">
@@ -908,7 +908,7 @@ export default function DevClans() {
                         className="group relative flex w-full items-center gap-4 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] px-5 py-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.08]"
                       >
                         {/* the banner as a soft background of the row, over its whole length */}
-                        <span className="pointer-events-none absolute inset-0" style={{ ...bannerStyle(c, cu), ...rowFade, opacity: cu?.banner ?? c.banner ? 0.75 : 0.3 }} aria-hidden />
+                        <span className="pointer-events-none absolute inset-0" style={{ ...bannerStyle(c, cu), ...rowFade, opacity: cu?.banner ?? c.banner ? 0.4 : 0.3 }} aria-hidden />
                         <span className="relative">
                           <Logo c={c} custom={cu} size={54} />
                         </span>
@@ -934,7 +934,7 @@ export default function DevClans() {
                         </span>
                         <span className="relative flex shrink-0 items-center gap-2">
                           {c.boosted && !role && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
-                          {role ? <Pill tone={role === 'leader' ? 'gold' : 'blue'}>{roleLabel(role, c.kind)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
+                          {c.kind === 'community' ? <Pill tone={role ? 'blue' : 'gray'}>{role ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following'}</Pill> : role ? <Pill tone={role === 'leader' ? 'gold' : 'blue'}>{roleLabel(role, c.kind)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
                           <Icon d={ICON.chevronRight} className="h-5 w-5 text-zinc-400 group-hover:text-white" />
                         </span>
                       </button>
@@ -946,7 +946,7 @@ export default function DevClans() {
           ) : (
             <>
               {/* the banner inside the window (the window itself is nearly opaque), over its whole length, fading out downwards */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 opacity-60" style={{ ...bannerStyle(clan, custom), backgroundSize: '100% 100%', ...fadeDown }} aria-hidden />
+              <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72" style={{ ...bannerStyle(clan, custom), backgroundSize: '100% 100%', opacity: custom?.banner ?? clan.banner ? 0.3 : 0.6, ...fadeDown }} aria-hidden />
 
               <div className="flex shrink-0 items-center gap-4 px-6 py-5">
                 <BackButton onClick={() => go({ clan: null, tab: null })} label={de ? 'Zurück' : 'Back'} />
@@ -980,6 +980,26 @@ export default function DevClans() {
                 {/* ── overview ── */}
                 {tab === 'overview' && (
                   <>
+                    {/* YouTuber / streamer of a community  */}
+                    {clan.channels && (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <a href={clan.channels.youtube} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#e62117' }}>
+                          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+                            <path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2C.5 9.1.5 12 .5 12s0 2.9.5 4.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-4.8.5-4.8s0-2.9-.5-4.8zM9.8 15.2V8.8l5.8 3.2z" />
+                          </svg>
+                          YouTube
+                        </a>
+                        {clan.channels.twitch && (
+                        <a href={clan.channels.twitch} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#9146ff' }}>
+                          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+                            <path fill="currentColor" d="M4 2 2.5 6.5v13.7h5V23h2.8l2.8-2.8h4.2L21.5 15V2zm15.6 11.5-3 3h-4.8l-2.5 2.5v-2.5H6.4V3.9h13.2zM16.5 7.2h-1.8v5h1.8zm-4.8 0H9.9v5h1.8z" />
+                          </svg>
+                          Twitch
+                        </a>
+                        )}
+                      </div>
+                    )}
+
                     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_360px]">
                       <div className="space-y-5">
                         <Card className="p-5 text-[15px] text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
@@ -993,7 +1013,7 @@ export default function DevClans() {
                           </Card>
                           <Card className="p-5 text-center">
                             <Label>Status</Label>
-                            <p className="mt-2 text-xl font-bold text-white">{full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
+                            <p className="mt-2 text-xl font-bold text-white">{clan.kind === 'community' ? (myRole ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following') : full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
                           </Card>
                         </div>
                       </div>
@@ -1043,24 +1063,6 @@ export default function DevClans() {
                         {clan.kind === 'community' ? (de ? 'Community-Shop' : 'Community shop') : de ? 'Clan-Shop' : 'Clan shop'}
                       </button>
                     </div>
-
-                    {/* YouTuber / streamer of a community (provisional links) */}
-                    {clan.channels && (
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <a href={clan.channels.youtube} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#e62117' }}>
-                          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
-                            <path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2C.5 9.1.5 12 .5 12s0 2.9.5 4.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-4.8.5-4.8s0-2.9-.5-4.8zM9.8 15.2V8.8l5.8 3.2z" />
-                          </svg>
-                          YouTube
-                        </a>
-                        <a href={clan.channels.twitch} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#9146ff' }}>
-                          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
-                            <path fill="currentColor" d="M4 2 2.5 6.5v13.7h5V23h2.8l2.8-2.8h4.2L21.5 15V2zm15.6 11.5-3 3h-4.8l-2.5 2.5v-2.5H6.4V3.9h13.2zM16.5 7.2h-1.8v5h1.8zm-4.8 0H9.9v5h1.8z" />
-                          </svg>
-                          Twitch
-                        </a>
-                      </div>
-                    )}
 
                     {/* join / leave: ONE clan per player, communities have no such limit */}
                     {(() => {

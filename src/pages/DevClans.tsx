@@ -206,10 +206,28 @@ function Logo({ c, custom, size }: { c: DemoClan; custom?: Custom; size: number 
   )
 }
 
-/** [TAG] chip of the clan page; the banner sits behind it. */
-function TagChip({ c }: { c: DemoClan }) {
+/** The tag on a coloured square (as OpenFront shows a team without a logo). */
+function TagSquare({ c, size }: { c: DemoClan; size: number }) {
+  const long = c.tag.length > 3
   return (
-    <span className="shrink-0 rounded-full border border-white/20 bg-black/30 px-3.5 py-1.5 text-sm font-bold tracking-wide text-white">[{c.tag}]</span>
+    <span
+      style={{ width: size, height: size, fontSize: size / (long ? 3.4 : 2.5), background: `hsl(${c.hue} 38% 22%)`, borderColor: `hsl(${c.hue} 38% 38%)` }}
+      className="flex shrink-0 items-center justify-center rounded-xl border-2 font-bold tracking-tight text-white"
+      aria-label={`Tag ${c.tag}`}
+    >
+      {c.tag}
+    </span>
+  )
+}
+
+/** Logo (when the team has one) on the left, then the tag on its square. Without a logo only the tag square shows. */
+function Emblem({ c, custom, size }: { c: DemoClan; custom?: Custom; size: number }) {
+  const src = custom?.logo ?? c.logo
+  return (
+    <span className="flex shrink-0 items-center gap-2.5">
+      {src && <Logo c={c} custom={custom} size={size} />}
+      <TagSquare c={c} size={size} />
+    </span>
   )
 }
 
@@ -1205,8 +1223,8 @@ export default function DevClans() {
       <div className="pointer-events-none absolute inset-0 opacity-30" style={{ backgroundImage: `url(${BG_IMAGE})`, backgroundSize: 'cover', backgroundPosition: 'center' }} aria-hidden />
 
       {/* strip of the prototype: the only thing that is not OpenFront */}
-      <div className="relative z-10 flex items-center gap-3 bg-amber-500/90 px-4 py-1 text-[11px] font-semibold text-black">
-        <Link to="/development" className="rounded px-2 py-0.5 hover:bg-black/10">
+      <div className="relative z-10 flex items-center gap-3 border-b border-white/10 bg-[#14161b] px-4 py-1 text-[11px] font-medium text-zinc-400">
+        <Link to="/development" className="rounded px-2 py-0.5 hover:bg-white/10 hover:text-white">
           ← {de ? 'Zurück zu Cynosure' : 'Back to Cynosure'}
         </Link>
         <span className="flex-1 text-center">{de ? 'Prototyp für OpenFront: Clan- & Community-System · Beispieldaten, nichts wird an OpenFront gesendet' : 'Prototype for OpenFront: clan & community system · sample data, nothing is sent to OpenFront'}</span>
@@ -1218,11 +1236,11 @@ export default function DevClans() {
               setTimeout(() => setCopied(false), 2000)
             })
           }}
-          className="rounded px-2 py-0.5 hover:bg-black/10"
+          className="rounded px-2 py-0.5 hover:bg-white/10 hover:text-white"
         >
           {copied ? (de ? 'Link kopiert ✓' : 'Link copied ✓') : de ? 'Link kopieren' : 'Copy link'}
         </button>
-        <button type="button" onClick={() => setLanguage(de ? 'en' : 'de')} className="rounded px-2 py-0.5 hover:bg-black/10" aria-label="Language">
+        <button type="button" onClick={() => setLanguage(de ? 'en' : 'de')} className="rounded px-2 py-0.5 hover:bg-white/10 hover:text-white" aria-label="Language">
           {de ? 'EN' : 'DE'}
         </button>
         <button
@@ -1236,7 +1254,7 @@ export default function DevClans() {
             setReported([])
             setApplications({})
           }}
-          className="rounded px-2 py-0.5 hover:bg-black/10"
+          className="rounded px-2 py-0.5 hover:bg-white/10 hover:text-white"
         >
           {de ? 'Demo zurücksetzen (du bist Leader von [CYN])' : 'Reset demo (you are leader of [CYN])'}
         </button>
@@ -1270,14 +1288,14 @@ export default function DevClans() {
             <Icon d={ICON.bell} className="h-6 w-6" />
             <Icon d={ICON.help} className="h-6 w-6" />
             <Icon d={ICON.gear} className="h-6 w-6" />
-            <span className="flex items-center gap-1.5 border-b-2 pb-1" style={{ borderColor: BLUE_LIGHT }}>
-              <span className="flex items-center gap-1.5 text-sm font-bold text-emerald-400">
+            <span className="flex items-center gap-2.5">
+              <span className="flex h-9 items-center gap-1.5 rounded-lg bg-white/5 px-3 text-sm font-bold text-emerald-400">
                 <Plutonium className="h-4 w-4" />
                 {fmtNum(wallet)}
               </span>
-              <span className="flex h-8 w-8 items-center justify-center rounded-md border border-amber-700 bg-amber-950 text-xs font-black text-amber-300">70</span>
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg border border-amber-700/70 bg-amber-950/80 text-xs font-black text-amber-300">70</span>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-pink-400 to-purple-600 text-xs font-bold text-white">ZK</span>
-              <Icon d={ICON.chevronDown} className="h-4 w-4" />
+              <Icon d={ICON.chevronDown} className="h-4 w-4 text-zinc-400" />
             </span>
           </div>
         </div>
@@ -1355,10 +1373,7 @@ export default function DevClans() {
                         {/* the banner as a soft background of the row, over its whole length */}
                         <span className="pointer-events-none absolute inset-0" style={{ ...bannerStyle(c, cu), ...rowFade, opacity: cu?.banner ?? c.banner ? 0.4 : 0.3 }} aria-hidden />
                         <span className="relative">
-                          <Logo c={c} custom={cu} size={54} />
-                        </span>
-                        <span className="relative">
-                          <TagChip c={c} />
+                          <Emblem c={c} custom={cu} size={54} />
                         </span>
                         <span className="relative min-w-0 flex-1">
                           <span className="block truncate text-lg font-semibold text-white">{c.name}</span>
@@ -1375,7 +1390,9 @@ export default function DevClans() {
                               <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
-                            <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>
+                            <span className="font-semibold text-sky-300" title={de ? 'Elo: Stärke-Wertung aus Ranked-Spielen, höher = stärker' : 'Elo: skill rating from ranked games, higher = stronger'}>
+                              Elo {fmtNum(c.elo ?? START_ELO)}
+                            </span>
                             <span className="text-amber-300/90">
                               {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
                               {taxLabel(taxOf(c), de)}
@@ -1400,7 +1417,7 @@ export default function DevClans() {
 
               <div className="flex shrink-0 items-center gap-4 px-6 py-5">
                 <BackButton onClick={() => go({ clan: null, tab: null })} label={de ? 'Zurück' : 'Back'} />
-                <Logo c={clan} custom={custom} size={48} />
+                <Emblem c={clan} custom={custom} size={48} />
                 <h1 className="min-w-0 flex-1 truncate text-3xl font-bold uppercase tracking-[0.12em] text-white">{clan.name}</h1>
                 <span className="hidden items-center gap-5 text-base font-bold sm:flex">
                   <span className="flex items-center gap-2 text-emerald-400">
@@ -1412,7 +1429,6 @@ export default function DevClans() {
                     {fmtNum(clan.caps)}
                   </span>
                 </span>
-                <TagChip c={clan} />
               </div>
 
               <Tabs
@@ -1470,6 +1486,7 @@ export default function DevClans() {
                           <Card className="p-5 text-center">
                             <Label>Elo</Label>
                             <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
+                            <p className="mt-1 text-[11px] leading-tight text-zinc-500">{de ? 'Stärke-Wertung aus Ranked-Spielen' : 'Skill rating from ranked games'}</p>
                           </Card>
                           <Card className="p-5 text-center">
                             <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>

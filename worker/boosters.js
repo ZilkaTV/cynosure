@@ -20,6 +20,7 @@
 // The draw happens here, with the Worker's random numbers, so nobody can pick their cards. One free booster per day (Berlin time), a member's first
 // visit puts one starter booster on hand. More boosters only come from an admin for now (there is no payment in the site).
 import { readSession } from './session.js'
+import { logAdmin } from './adminLog.js'
 
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } })
 
@@ -253,6 +254,7 @@ export async function handleBoosters(request, env) {
     if (action === 'grant') {
       await env.DB.prepare('INSERT INTO cyn_booster_state (openfront_id, extra) VALUES (?, ?) ON CONFLICT(openfront_id) DO UPDATE SET extra = MIN(?, extra + ?)').bind(row.openfront_id, Math.min(row.count, MAX_ON_HAND), MAX_ON_HAND, row.count).run()
     }
+    await logAdmin(env, user, { action: action === 'grant' ? 'grant' : 'reject', area: 'boosters', target: `Booster request #${id}: ${row.count} booster(s) for ${row.openfront_id}`, details: { request: id, member: row.openfront_id, count: row.count } })
     return json(200, { ok: true })
   }
 
@@ -399,6 +401,7 @@ export async function handleBoosters(request, env) {
     if (!(await env.DB.prepare('SELECT 1 AS x FROM cyn_members WHERE openfront_id = ?').bind(target).first())) return json(404, { error: 'unknown_member' })
     await env.DB.prepare('INSERT INTO cyn_booster_state (openfront_id, extra) VALUES (?, ?) ON CONFLICT(openfront_id) DO UPDATE SET extra = MIN(?, extra + ?)').bind(target, Math.min(count, MAX_ON_HAND), MAX_ON_HAND, count).run()
     const row = await env.DB.prepare('SELECT extra FROM cyn_booster_state WHERE openfront_id = ?').bind(target).first()
+    await logAdmin(env, user, { action: 'grant', area: 'boosters', target: `${count} booster(s) by hand for ${target}`, details: { member: target, count, now_on_hand: row?.extra ?? 0 } })
     return json(200, { ok: true, extra: row?.extra ?? 0 })
   }
 

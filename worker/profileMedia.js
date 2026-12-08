@@ -8,6 +8,7 @@
 // THIS code only: the data API refuses `avatar_url` / `banner_url` in any request (worker/dbApi.js), so nobody can point a profile at a picture
 // somewhere else on the internet.
 import { readSession } from './session.js'
+import { logAdmin } from './adminLog.js'
 import { sniffImage } from './screenshots.js'
 
 const MAX_BYTES = { avatar: 2 * 1024 * 1024, banner: 5 * 1024 * 1024 }
@@ -58,6 +59,8 @@ export async function handleProfileMedia(request, env) {
     const row = await env.DB.prepare(`SELECT ${COLUMN[kind]} AS v FROM cyn_members WHERE openfront_id = ?`).bind(target).first()
     await env.DB.prepare(`UPDATE cyn_members SET ${COLUMN[kind]} = NULL${FIT[kind] ? `, ${FIT[kind]} = NULL` : ''} WHERE openfront_id = ?`).bind(target).run()
     if (kind !== 'bio') await dropFile(env, row?.v)
+    // an admin taking away somebody else's picture / banner / bio is logged (a member removing their own is not)
+    if (target !== me.openfront_id) await logAdmin(env, user, { action: 'delete', area: 'profiles', target: `${kind} of ${target} removed`, details: { member: target, kind, was: kind === 'bio' ? row?.v : undefined } })
     return json(200, { ok: true })
   }
 

@@ -207,6 +207,16 @@ const ArchiveIcon = () => (
     <path d="M5 8v11a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8M10 12h4" />
   </MenuIcon>
 )
+const LogIcon = () => (
+  <MenuIcon>
+    <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />
+  </MenuIcon>
+)
+const DevIcon = () => (
+  <MenuIcon>
+    <path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 5l-4 14" />
+  </MenuIcon>
+)
 const SignOutIcon = () => (
   <MenuIcon>
     <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
@@ -346,6 +356,16 @@ function AccountMenu({ isInner }: { isInner: boolean }) {
             <Link to="/reports" onClick={() => setOpen(false)} className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-200 hover:bg-base-800">
               <FlagIcon />
               {language === 'de' ? 'Meldungen' : 'Reports'}
+            </Link>
+          )}
+          <Link to="/development" onClick={() => setOpen(false)} className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-200 hover:bg-base-800">
+            <DevIcon />
+            Development
+          </Link>
+          {isAdmin && (
+            <Link to="/admin-log" onClick={() => setOpen(false)} className="flex items-center gap-2.5 px-4 py-2.5 text-sm text-slate-200 hover:bg-base-800">
+              <LogIcon />
+              {language === 'de' ? 'Admin-Protokoll' : 'Admin log'}
             </Link>
           )}
           {isAdmin && (

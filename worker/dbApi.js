@@ -14,6 +14,7 @@
 import { USERS_META } from './d1/usersMeta.js'
 import { readSession, verifyOwnershipProof } from './session.js'
 import { mentionStatements } from './mentions.js'
+import { logAdmin } from './adminLog.js'
 
 const MAX_BODY = 262144
 const MAX_ROWS = 5000
@@ -301,6 +302,8 @@ const RULES = {
   cyn_member_discord_status: { read: INNER },
   cyn_metrics_channel_state: {},
   cyn_help_conversations: { read: ADMIN, update: ADMIN },
+  // The admin log (worker/adminLog.js): only admins read it, nobody writes it through this API.
+  cyn_admin_log: { read: ADMIN },
   cyn_help_messages: { read: ADMIN },
   cyn_help_rate_limit: {},
   cyn_survey_responses: {
@@ -311,6 +314,72 @@ const RULES = {
     insert: async (row, c) => (c.user && Date.now() < SURVEY_CLOSES_MS ? { ...row, user_id: c.user.id } : false),
     update: (c) => (c.user && Date.now() < SURVEY_CLOSES_MS ? { sql: 'user_id = ?', args: [c.user.id] } : false),
   },
+}
+
+// ── admin log ───────────────────────────────────────────────────────────────
+// What an admin (or, in the chat, a moderator) does through this API is written to cyn_admin_log: who, what, which row, and the old values of a changed or
+// deleted row. Tables where members change their own rows are only listed for the operations that are admin work (a member deleting their OWN comment is
+// not logged, an admin deleting somebody else's is).
+const AUDIT = {
+  cyn_event_admins: { area: 'admins', ops: ['insert', 'upsert', 'delete'] },
+  cyn_chat_moderators: { area: 'moderators', ops: ['insert', 'upsert', 'delete'] },
+  cyn_supporters: { area: 'supporters', ops: ['insert', 'upsert', 'delete'] },
+  cyn_event_teams: { area: 'event-teams', ops: ['insert', 'upsert', 'update'] },
+  cyn_event_submissions: { area: 'event-submissions', ops: ['update', 'upsert'] },
+  cyn_reports: { area: 'reports', ops: ['update'] },
+  cyn_boosters: { area: 'boost-wheel', ops: ['insert', 'upsert', 'update'] },
+  cyn_help_conversations: { area: 'help', ops: ['update'] },
+  cyn_clan_chat_messages: { area: 'chat', ops: ['delete'], moderator: true },
+  cyn_game_comments: { area: 'comments', ops: ['delete'], ownCol: 'author_openfront_id' },
+  cyn_profile_comments: { area: 'comments', ops: ['delete'], ownCol: 'author_openfront_id', ownerCol: 'profile_id' },
+}
+const LABEL_KEYS = ['author_name', 'name', 'discord_username', 'in_game_name', 'team_name', 'title', 'openfront_id', 'target_id', 'game_id', 'id']
+const TEXT_KEYS = ['content', 'body', 'note', 'status', 'boosts']
+function describeRow(row) {
+  const r = row ?? {}
+  const label = LABEL_KEYS.map((k) => r[k]).find((v) => v != null && v !== '')
+  const text = TEXT_KEYS.map((k) => (r[k] != null && r[k] !== '' ? `${k === 'content' || k === 'body' ? '' : k + ': '}${r[k]}` : null)).find(Boolean)
+  const t = [label, text && String(text).length > 80 ? `${String(text).slice(0, 80)}…` : text].filter((x) => x != null && x !== '').join(' · ')
+  return t || '(row)'
+}
+
+/** Before an update/delete of an audited table by an admin or moderator: the rows it will touch (for the log). Null = not an admin action. */
+async function auditBefore(c, q, meta) {
+  const audit = AUDIT[q.table]
+  if (c.service || !c.user || !audit || !audit.ops.includes(q.op)) return null
+  const role = (await c.isAdmin()) ? 'admin' : audit.moderator && (await c.isModerator()) ? 'moderator' : null
+  if (!role) return null
+  let pre = null
+  if (q.op === 'update' || q.op === 'delete') {
+    try {
+      const { sql: where, args } = whereClause(meta, q.filters, true)
+      pre = where ? ((await c.db.prepare(`SELECT * FROM ${q.table}${where} LIMIT 20`).bind(...args).all()).results ?? []) : []
+    } catch {
+      pre = []
+    }
+  }
+  return { audit, role, pre }
+}
+
+async function auditAfter(c, q, ctx) {
+  const { audit, role, pre } = ctx
+  const values = Array.isArray(q.values) ? q.values : q.values ? [q.values] : []
+  if ((q.op === 'update' || q.op === 'delete') && (!pre || pre.length === 0)) return // nothing was touched
+  if (q.op === 'delete' && (audit.ownCol || audit.ownerCol)) {
+    // a member deleting their own comment, or the owner of a profile cleaning their own wall, is not admin work
+    const me = (await c.myMember())?.openfront_id
+    const mine = (r) => me && ((audit.ownCol && r[audit.ownCol] === me) || (audit.ownerCol && r[audit.ownerCol] === me))
+    if (pre.every(mine)) return
+  }
+  const rows = q.op === 'insert' || q.op === 'upsert' ? values : pre
+  const target = rows.length ? rows.slice(0, 3).map(describeRow).join(' | ') + (rows.length > 3 ? ` (+${rows.length - 3})` : '') : JSON.stringify(q.filters ?? [])
+  const action = q.op === 'delete' ? 'delete' : q.op === 'update' ? 'change' : 'create'
+  await logAdmin(c.env, c.user, {
+    action,
+    area: audit.area,
+    target: `${role === 'moderator' ? '[mod] ' : ''}${target}`,
+    details: { table: q.table, ...(pre?.length ? { before: pre } : {}), ...(q.op !== 'delete' ? { values: q.values } : {}) },
+  })
 }
 
 // ── request context ─────────────────────────────────────────────────────────
@@ -639,7 +708,9 @@ export async function runQuery(env, q, user, service) {
         result = { data: rows[0] ?? null, count: result.count }
       }
     } else {
+      const auditCtx = await auditBefore(c, q, meta)
       result = await runWrite(c, q, meta, rules)
+      if (auditCtx) await auditAfter(c, q, auditCtx)
     }
     return { data: result.data, error: null, count: result.count }
   } catch (err) {

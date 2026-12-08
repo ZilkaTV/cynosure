@@ -29,6 +29,24 @@ export const USERS_META = {
       "discord_avatar"
     ]
   },
+  "cyn_admin_log": {
+    "json": [],
+    "bool": [],
+    "pk": [
+      "id"
+    ],
+    "cols": [
+      "id",
+      "at",
+      "actor_user_id",
+      "actor_openfront_id",
+      "actor_name",
+      "action",
+      "area",
+      "target",
+      "details"
+    ]
+  },
   "cyn_speedrun_runs": {
     "json": [],
     "bool": [],

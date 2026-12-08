@@ -31,6 +31,19 @@ CREATE TABLE IF NOT EXISTS cyn_speedruns (
   verified INTEGER NOT NULL DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS cyn_admin_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  actor_user_id TEXT NOT NULL,
+  actor_openfront_id TEXT,
+  actor_name TEXT,
+  action TEXT NOT NULL,
+  area TEXT NOT NULL,
+  target TEXT NOT NULL DEFAULT '',
+  details TEXT
+);
+CREATE INDEX IF NOT EXISTS cyn_admin_log_at ON cyn_admin_log (at);
+
 CREATE TABLE IF NOT EXISTS cyn_speedrun_runs (
   game_id TEXT PRIMARY KEY,
   openfront_id TEXT NOT NULL,

@@ -12,6 +12,7 @@
 //
 // Stored as one small document in the hot database's `blobs` table (key "clan-donors").
 import { readSession } from './session.js'
+import { logAdmin } from './adminLog.js'
 import { syncClanDonors } from './donorBot.js'
 
 const KEYS = 'donor-keys'
@@ -252,5 +253,6 @@ export async function handleClanDonors(request, env) {
   const member = await env.DB.prepare('SELECT openfront_id FROM cyn_members WHERE user_id = ? LIMIT 1').bind(user.id).first()
   const stored = await storeDonors(env, body, member?.openfront_id ?? null)
   if (stored.response) return stored.response
+  await logAdmin(env, user, { action: 'other', area: 'donors', target: 'Clan donor ranking imported', details: { updated_at: stored.doc.updated_at } })
   return json(200, { ok: true, updated_at: stored.doc.updated_at })
 }

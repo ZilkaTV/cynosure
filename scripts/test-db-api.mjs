@@ -545,5 +545,22 @@ check('summary: different cards per rarity for every collector', r.status === 20
 r = await boost('GET', '/api/boosters/summary')
 check('summary: signed out -> 401', r.status === 401, r)
 
+// ── admin log: what admins did above is in the log; nobody writes it through the API ──
+r = await q({ table: 'cyn_admin_log', op: 'select', select: '*', filters: [], order: [{ col: 'id', asc: false }] }, A)
+const logAreas = new Set((r.data ?? []).map((x) => `${x.area}:${x.action}`))
+check('admin log: an admin reads it', !r.error && (r.data?.length ?? 0) > 0, r)
+check('admin log: supporter created', logAreas.has('supporters:create'), [...logAreas])
+check('admin log: a removed banner of somebody else', logAreas.has('profiles:delete'), [...logAreas])
+check('admin log: a closed report', logAreas.has('reports:change'), [...logAreas])
+check('admin log: boosters granted', logAreas.has('boosters:grant'), [...logAreas])
+check('admin log: the entry names the admin', (r.data ?? []).every((x) => x.actor_user_id && x.actor_name), r.data?.[0])
+check('admin log: the old row of a changed report is kept', (r.data ?? []).some((x) => x.area === 'reports' && /before/.test(x.details ?? '')), r.data?.find((x) => x.area === 'reports'))
+r = await q({ table: 'cyn_admin_log', op: 'select', select: '*', filters: [], order: [] }, B)
+check('admin log: a member who is no admin cannot read it', r.error?.code === '42501', r)
+r = await q({ table: 'cyn_admin_log', op: 'insert', values: { at: 'x', actor_user_id: 'd1', action: 'create', area: 'x' }, filters: [], order: [] }, A)
+check('admin log: not even an admin can write it through the API', r.error?.code === '42501', r)
+r = await q({ table: 'cyn_admin_log', op: 'delete', filters: [{ col: 'id', op: 'gt', val: 0 }], order: [] }, A)
+check('admin log: not even an admin can delete from it', r.error?.code === '42501', r)
+
 console.log(fails ? `${fails} FAILED` : 'ALL OK')
 process.exit(fails ? 1 : 0)

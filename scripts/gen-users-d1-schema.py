@@ -125,6 +125,19 @@ add_table('cyn_speedrun_runs', [
     ('checked_at', 'text', ' not null default now()'),
 ], ['game_id'])
 
+# The admin log (worker/adminLog.js). Existing databases get it from worker/d1/004-admin-log.sql.
+add_table('cyn_admin_log', [
+    ('id', 'bigint', ' generated always as identity'),
+    ('at', 'text', ' not null'),
+    ('actor_user_id', 'text', ' not null'),
+    ('actor_openfront_id', 'text', ''),
+    ('actor_name', 'text', ''),
+    ('action', 'text', ' not null'),
+    ('area', 'text', ' not null'),
+    ('target', 'text', " not null default ''"),
+    ('details', 'text', ''),
+], ['id'])
+
 # Games a member saved from the post-game report ("my profile" lists them).
 add_table('cyn_saved_games', [
     ('openfront_id', 'text', ' not null'),

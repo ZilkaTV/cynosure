@@ -8,6 +8,7 @@
 // Stored in the hot database's `blobs` table: "pollcfg:<poll>" = { open }, "poll:<poll>:<openfront id>" = { answers, at }.
 // One row per member, so answering again replaces the earlier answers. To start a new survey, change POLL_ID here and the questions in src/lib/poll.ts.
 import { readSession } from './session.js'
+import { logAdmin } from './adminLog.js'
 
 const POLL_ID = 'p1'
 const json = (status, body) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'private, no-store' } })
@@ -65,6 +66,7 @@ export async function handlePoll(request, env, pathname) {
       return json(400, { error: 'bad_json' })
     }
     await upsert(env.HOT_DB, `pollcfg:${POLL_ID}`, { open: body?.open === true }, new Date().toISOString())
+    await logAdmin(env, user, { action: 'change', area: 'survey', target: body?.open === true ? 'Survey released to all members' : 'Survey hidden again', details: { open: body?.open === true } })
     return json(200, { ok: true, open: body?.open === true })
   }
 

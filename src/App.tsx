@@ -28,6 +28,8 @@ const GameNights = lazy(() => import('./pages/GameNights'))
 const Clan = lazy(() => import('./pages/Clan'))
 const Archive = lazy(() => import('./pages/Archive'))
 const Reports = lazy(() => import('./pages/Reports'))
+const AdminLog = lazy(() => import('./pages/AdminLog'))
+const Development = lazy(() => import('./pages/Development'))
 const Survey = lazy(() => import('./pages/Survey'))
 const SurveyResults = lazy(() => import('./pages/SurveyResults'))
 const Poll = lazy(() => import('./pages/Poll'))
@@ -87,6 +89,8 @@ export default function App() {
             <Route path="/clan" element={<Clan />} />
             <Route path="/archive" element={<Archive />} />
             <Route path="/reports" element={<Reports />} />
+            <Route path="/admin-log" element={<AdminLog />} />
+            <Route path="/development" element={<Development />} />
             <Route path="/poll" element={<Poll />} />
             <Route path="/survey" element={<Survey />} />
             <Route path="/survey/results" element={<SurveyResults />} />

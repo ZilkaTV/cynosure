@@ -64,6 +64,8 @@ function readChats(): Record<string, ChatMsg[]> {
     return {}
   }
 }
+/** The emojis OpenFront players use in a game (the in-game emoji wheel), without the rude gesture. */
+const GAME_EMOJIS = ['😀', '😊', '🥰', '😇', '😎', '😞', '🥺', '😭', '😱', '😡', '😈', '🤡', '🥱', '🫡', '👋', '👏', '✋', '🙏', '💪', '👍', '👎', '🫴', '🤌', '🤦‍♂️', '🤝', '🆘', '🕊️', '🏳️', '⏳', '🔥', '💥', '💀', '☢️', '⚠️', '↖️', '⬆️', '↗️', '👑', '🥇', '⬅️', '🎯', '➡️', '🥈', '🥉', '↙️', '⬇️', '↘️', '❤️', '💔', '💰', '⚓', '⛵', '🏡', '🛡️', '🏭', '🚂', '❓', '🐔', '🐀']
 const CHAT_SEED = {
   de: ['gg alle zusammen', 'Hat jemand Lust auf eine Teams-Runde heute Abend?', 'Scrim um 20 Uhr, wer ist dabei?', 'Willkommen an die Neuen!', 'Bin dabei', 'Ich bringe noch zwei Leute mit'],
   en: ['gg everyone', 'Anyone up for a Teams game tonight?', 'Scrim at 8pm, who is in?', 'Welcome to the new members!', "I'm in", "I'll bring two more people"],
@@ -249,6 +251,7 @@ function Emblem({ c, custom, size }: { c: DemoClan; custom?: Custom; size: numbe
 /** Chat of a clan or community: members and followers write, everyone can read. Messages go through the same word filter as clan names. */
 function ClanChat({ de, clan, canWrite, sent, onSend }: { de: boolean; clan: DemoClan; canWrite: boolean; sent: ChatMsg[]; onSend: (text: string) => void }) {
   const [text, setText] = useState('')
+  const [emojis, setEmojis] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
   const names = clan.roster.map((m) => m.name)
   const seed: ChatMsg[] = (de ? CHAT_SEED.de : CHAT_SEED.en).map((t, i) => ({ name: names[i % Math.max(1, names.length)] ?? 'Player', text: t, at: `18:${String(5 + i * 7).padStart(2, '0')}` }))
@@ -262,6 +265,7 @@ function ClanChat({ de, clan, canWrite, sent, onSend }: { de: boolean; clan: Dem
     if (!clean || blocked) return
     onSend(clean)
     setText('')
+    setEmojis(false)
   }
   return (
     <Card className="flex flex-col overflow-hidden">
@@ -277,7 +281,19 @@ function ClanChat({ de, clan, canWrite, sent, onSend }: { de: boolean; clan: Dem
         ))}
         <div ref={endRef} />
       </div>
+      {emojis && canWrite && (
+        <div className="grid grid-cols-10 gap-1 border-t border-white/10 p-3 sm:grid-cols-12" aria-label="Emojis">
+          {GAME_EMOJIS.map((e) => (
+            <button key={e} type="button" onClick={() => setText((t) => (t + e).slice(0, 200))} className="flex h-9 items-center justify-center rounded-lg text-xl hover:bg-white/10">
+              {e}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="flex gap-3 border-t border-white/10 p-4">
+        <button type="button" disabled={!canWrite} onClick={() => setEmojis((v) => !v)} aria-label="Emoji" aria-pressed={emojis} className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border text-2xl disabled:opacity-40 ${emojis ? 'border-sky-400/60 bg-sky-500/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}>
+          😀
+        </button>
         <input
           value={text}
           onChange={(e) => setText(e.target.value.slice(0, 200))}

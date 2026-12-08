@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CLAN_LIMIT, DEMO_CLANS, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
+import { CLAN_LIMIT, DEMO_CLANS, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 
 // Prototype for OpenFront's clan system (profile menu > Development > Clan & Community). The whole page imitates the OpenFront web client 1:1 (background,
@@ -36,6 +36,17 @@ type Role = 'leader' | 'officer' | 'member'
 type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[] }
 const MEMBER_STORE = 'cyn:demo-membership'
 const CREATED_STORE = 'cyn:demo-created'
+const STATE_STORE = 'cyn:demo-clanstate'
+/** What a leader changed on a clan in the demo: bought member slots and the Plutonium spent / donated. */
+type ClanState = Record<string, { slots?: number; plutonium?: number }>
+function readState(): ClanState {
+  try {
+    const v = JSON.parse(localStorage.getItem(STATE_STORE) ?? '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as ClanState) : {}
+  } catch {
+    return {}
+  }
+}
 
 /** Rules for a new clan (the same ones a real system would check on the server). */
 const TAG_RE = /^[A-Za-z0-9]{2,5}$/
@@ -109,7 +120,7 @@ function drawAdjusted(ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: n
 const fmtNum = (n: number) => n.toLocaleString('en-US')
 const hash = (s: string) => [...s].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7)
 const gradient = (hue: number): CSSProperties => ({ backgroundImage: `linear-gradient(120deg, hsl(${hue} 55% 22%), hsl(${(hue + 40) % 360} 60% 32%) 55%, hsl(${(hue + 80) % 360} 50% 18%))` })
-const bannerStyle = (c: DemoClan, custom?: Custom): CSSProperties => (custom?.banner ? { backgroundImage: `url(${custom.banner})`, backgroundSize: 'cover', backgroundPosition: 'center' } : gradient(c.hue))
+const bannerStyle = (c: DemoClan, custom?: Custom): CSSProperties => (custom?.banner ?? c.banner ? { backgroundImage: `url("${custom?.banner ?? c.banner}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : gradient(c.hue))
 const fadeDown: CSSProperties = { maskImage: 'linear-gradient(to bottom, black 30%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, black 30%, transparent)' }
 /** The banner of a row: stretched over its whole length, getting stronger towards the right. */
 const rowFade: CSSProperties = { maskImage: 'linear-gradient(to right, transparent 5%, black 75%)', WebkitMaskImage: 'linear-gradient(to right, transparent 5%, black 75%)' }
@@ -370,6 +381,7 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
       name: cleanName,
       kind: 'clan',
       members: 1,
+      slots: SLOT_START,
       open,
       boosted: false,
       plutonium: 0,
@@ -430,7 +442,7 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
           ]}
         />
 
-        <p className="text-xs text-zinc-500">{de ? `Ein Clan hat höchstens ${CLAN_LIMIT} Mitglieder. Du wirst Leader und kannst danach Logo und Banner setzen.` : `A clan has at most ${CLAN_LIMIT} members. You become the leader and can then set a logo and banner.`}</p>
+        <p className="text-xs text-zinc-500">{de ? `Ein neuer Clan startet mit ${SLOT_START} Plätzen. Als Leader kannst du später jeweils ${SLOT_STEP} Plätze für ${UPGRADE_COST} Plutonium dazukaufen, bis höchstens ${CLAN_LIMIT} Mitglieder. Du kannst danach auch Logo und Banner setzen.` : `A new clan starts with ${SLOT_START} slots. As leader you can later buy ${SLOT_STEP} more slots for ${UPGRADE_COST} Plutonium each, up to at most ${CLAN_LIMIT} members. You can then also set a logo and banner.`}</p>
 
         <div className="flex justify-end gap-3">
           <button type="button" onClick={onCancel} className={btnGhost}>
@@ -441,6 +453,55 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
           </button>
         </div>
       </form>
+    </Dialog>
+  )
+}
+
+/** "Manage": the member slots. A clan starts with 10; the leader buys +10 for 100 Plutonium each, up to 100. */
+function ManageClanDialog({ de, clan, slots, plutonium, isLeader, onClose, onUpgrade }: { de: boolean; clan: DemoClan; slots: number; plutonium: number; isLeader: boolean; onClose: () => void; onUpgrade: () => void }) {
+  const atMax = slots >= CLAN_LIMIT
+  const affordable = plutonium >= UPGRADE_COST
+  const upgrades = Math.round((slots - SLOT_START) / SLOT_STEP)
+  const maxUpgrades = (CLAN_LIMIT - SLOT_START) / SLOT_STEP
+  const can = isLeader && !atMax && affordable
+  return (
+    <Dialog title={de ? 'Clan verwalten' : 'Manage clan'} onClose={onClose} label={de ? 'Clan verwalten' : 'Manage clan'}>
+      <div className="space-y-5">
+        <Card className="space-y-3 p-5">
+          <Label>{de ? 'Mitglieder-Plätze' : 'Member slots'}</Label>
+          <p className="text-2xl font-bold text-white">
+            {fmtNum(clan.members)} <span className="text-base font-semibold text-zinc-400">/ {slots}</span>
+          </p>
+          <div className="h-3 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={CLAN_LIMIT} aria-valuenow={slots}>
+            <div className="h-full rounded-full" style={{ width: `${(slots / CLAN_LIMIT) * 100}%`, backgroundColor: BLUE }} />
+          </div>
+          <p className="text-xs text-zinc-400">
+            {de ? `Ein Clan startet mit ${SLOT_START} Plätzen. Jedes Upgrade gibt ${SLOT_STEP} Plätze mehr (bis ${CLAN_LIMIT}). Bisher ${upgrades} von ${maxUpgrades} Upgrades.` : `A clan starts with ${SLOT_START} slots. Each upgrade adds ${SLOT_STEP} slots (up to ${CLAN_LIMIT}). So far ${upgrades} of ${maxUpgrades} upgrades.`}
+          </p>
+        </Card>
+
+        <Card className="flex items-center justify-between gap-4 p-5">
+          <div>
+            <Label>{de ? 'Plutonium des Clans' : 'Clan Plutonium'}</Label>
+            <p className="mt-1 flex items-center gap-2 text-xl font-bold text-emerald-400">
+              <Plutonium className="h-5 w-5" />
+              {fmtNum(plutonium)}
+            </p>
+          </div>
+          <p className="max-w-[16rem] text-right text-xs text-zinc-500">{de ? 'Auf der Clan-Seite kannst du in der Demo mit „Spenden“ 100 Plutonium einzahlen.' : 'On the clan page you can pay in 100 Plutonium with “Donate” in the demo.'}</p>
+        </Card>
+
+        <button type="button" disabled={!can} onClick={onUpgrade} className={`${btnPrimary} flex w-full items-center justify-center gap-2`} style={{ backgroundColor: BLUE }}>
+          {atMax ? (de ? `Maximum erreicht (${CLAN_LIMIT} Plätze)` : `Maximum reached (${CLAN_LIMIT} slots)`) : (
+            <>
+              {de ? `+${SLOT_STEP} Plätze für ${UPGRADE_COST}` : `+${SLOT_STEP} slots for ${UPGRADE_COST}`}
+              <Plutonium className="h-5 w-5" />
+            </>
+          )}
+        </button>
+        {!isLeader && <p className="text-center text-xs text-amber-400">{de ? 'Nur der Leader kann Plätze kaufen.' : 'Only the leader can buy slots.'}</p>}
+        {isLeader && !atMax && !affordable && <p className="text-center text-xs text-amber-400">{de ? `Es fehlen ${UPGRADE_COST - plutonium} Plutonium.` : `${UPGRADE_COST - plutonium} Plutonium missing.`}</p>}
+      </div>
     </Dialog>
   )
 }
@@ -533,6 +594,8 @@ export default function DevClans() {
   const [member, setMember] = useState<Membership>(readMembership)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<DemoClan[]>(readCreated)
+  const [clanState, setClanState] = useState<ClanState>(readState)
+  const [managing, setManaging] = useState(false)
   const [creating, setCreating] = useState(false)
   const [customsLoaded, setCustomsLoaded] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
@@ -582,6 +645,13 @@ export default function DevClans() {
   }, [created])
   useEffect(() => {
     try {
+      localStorage.setItem(STATE_STORE, JSON.stringify(clanState))
+    } catch {
+      /* the demo just forgets */
+    }
+  }, [clanState])
+  useEffect(() => {
+    try {
       localStorage.setItem(MEMBER_STORE, JSON.stringify(member))
     } catch {
       /* the demo just forgets */
@@ -627,13 +697,17 @@ export default function DevClans() {
   /** Clans have members; communities have followers (and an owner and moderators). */
   const roleLabel = (r: Role, kind: ClanKind) =>
     kind === 'community' ? (r === 'leader' ? (de ? 'Inhaber' : 'Owner') : r === 'officer' ? 'Moderator' : 'Follower') : r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'
+  /** Member slots of a clan (communities have none) and the current Plutonium balance (sample value + what was donated / spent in the demo). */
+  const slotsOf = (c: DemoClan) => (c.kind === 'clan' ? clanState[c.tag]?.slots ?? c.slots ?? CLAN_LIMIT : null)
+  const plutoniumOf = (c: DemoClan) => c.plutonium + (clanState[c.tag]?.plutonium ?? 0)
+  const patchState = (t: string, f: (cur: { slots?: number; plutonium?: number }) => { slots?: number; plutonium?: number }) => setClanState((p) => ({ ...p, [t]: f(p[t] ?? {}) }))
   const countWord = (kind: ClanKind) => (kind === 'community' ? 'followers' : 'members')
 
   /** Joining. A player can be in ONE clan only; communities can be followed without limit. */
   const join = (c: DemoClan) => {
     setMember((m) => {
       if (c.kind === 'clan' && m.clan) return m
-      if (c.kind === 'clan' && c.members >= CLAN_LIMIT) return m
+      if (c.kind === 'clan' && c.members >= (slotsOf(c) ?? CLAN_LIMIT)) return m
       if (!c.open) return m.requests.includes(c.tag) ? m : { ...m, requests: [...m.requests, c.tag] }
       return c.kind === 'clan' ? { ...m, clan: { tag: c.tag, role: 'member' } } : { ...m, communities: [...m.communities, c.tag] }
     })
@@ -660,7 +734,7 @@ export default function DevClans() {
   }
 
   const custom = clan ? customs[clan.tag] : undefined
-  const limit = clan?.kind === 'clan' ? CLAN_LIMIT : null
+  const limit = clan ? slotsOf(clan) : null
   const full = clan != null && limit != null && clan.members >= limit
   const myRole = clan ? roleOf(clan) : null
   const isLeader = myRole === 'leader'
@@ -740,6 +814,7 @@ export default function DevClans() {
             setMember(DEFAULT_MEMBERSHIP)
             setCustoms({})
             setCreated([])
+            setClanState({})
           }}
           className="rounded px-2 py-0.5 hover:bg-black/10"
         >
@@ -812,7 +887,7 @@ export default function DevClans() {
                 {view === 'browse' && (
                   <>
                     <p className="text-center text-xs text-zinc-400">
-                      {section === 'clan' ? (de ? `Clans haben höchstens ${CLAN_LIMIT} Mitglieder. Du kannst nur in einem Clan sein.` : `Clans have at most ${CLAN_LIMIT} members. You can only be in one clan.`) : de ? 'Die großen Communities, zum Beispiel von YouTubern. Kein Follower-Limit.' : 'The big communities, for example of YouTubers. No follower limit.'}
+                      {section === 'clan' ? (de ? `Clans starten mit ${SLOT_START} Plätzen (der Leader kann bis ${CLAN_LIMIT} aufstocken). Du kannst nur in einem Clan sein.` : `Clans start with ${SLOT_START} slots (the leader can upgrade up to ${CLAN_LIMIT}). You can only be in one clan.`) : de ? 'Die großen Communities, zum Beispiel von YouTubern. Kein Follower-Limit.' : 'The big communities, for example of YouTubers. No follower limit.'}
                     </p>
                     <div className="relative">
                       <Icon d={ICON.search} className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-500" />
@@ -834,7 +909,7 @@ export default function DevClans() {
                 <div className="space-y-3">
                   {(view === 'map' ? [] : list).map((c) => {
                     const cu = customs[c.tag]
-                    const isFull = c.kind === 'clan' && c.members >= CLAN_LIMIT
+                    const isFull = c.kind === 'clan' && c.members >= (slotsOf(c) ?? CLAN_LIMIT)
                     const role = roleOf(c)
                     return (
                       <button
@@ -844,7 +919,7 @@ export default function DevClans() {
                         className="group relative flex w-full items-center gap-4 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] px-5 py-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.08]"
                       >
                         {/* the banner as a soft background of the row, over its whole length */}
-                        <span className="pointer-events-none absolute inset-0" style={{ ...bannerStyle(c, cu), ...rowFade, opacity: cu?.banner ? 0.75 : 0.3 }} aria-hidden />
+                        <span className="pointer-events-none absolute inset-0" style={{ ...bannerStyle(c, cu), ...rowFade, opacity: cu?.banner ?? c.banner ? 0.75 : 0.3 }} aria-hidden />
                         <span className="relative">
                           <Logo c={c} custom={cu} size={54} />
                         </span>
@@ -853,11 +928,11 @@ export default function DevClans() {
                           <span className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-zinc-400">
                             <span>
                               {fmtNum(c.members)}
-                              {c.kind === 'clan' ? ` / ${CLAN_LIMIT}` : ''} {countWord(c.kind)}
+                              {c.kind === 'clan' ? ` / ${slotsOf(c)}` : ''} {countWord(c.kind)}
                             </span>
                             <span className="flex items-center gap-1 text-emerald-400">
                               <Plutonium className="h-3.5 w-3.5" />
-                              {fmtNum(c.plutonium)}
+                              {fmtNum(plutoniumOf(c))}
                             </span>
                             <span className="flex items-center gap-1 text-orange-400">
                               <Cap className="h-3.5 w-3.5" />
@@ -888,7 +963,7 @@ export default function DevClans() {
                 <span className="hidden items-center gap-5 text-base font-bold sm:flex">
                   <span className="flex items-center gap-2 text-emerald-400">
                     <Plutonium className="h-5 w-5" />
-                    {fmtNum(clan.plutonium)}
+                    {fmtNum(plutoniumOf(clan))}
                   </span>
                   <span className="flex items-center gap-2 text-orange-400">
                     <Cap className="h-5 w-5" />
@@ -957,14 +1032,19 @@ export default function DevClans() {
                     </div>
 
                     <div className="grid gap-4 sm:grid-cols-2">
-                      <button type="button" className={`${btnPrimary} bg-gradient-to-r from-orange-500 to-orange-700`}>
+                      <button
+                        type="button"
+                        onClick={() => patchState(clan.tag, (cur) => ({ ...cur, plutonium: (cur.plutonium ?? 0) + 100 }))}
+                        title={de ? 'Demo: spendet 100 Plutonium an den Clan' : 'Demo: donates 100 Plutonium to the clan'}
+                        className={`${btnPrimary} bg-gradient-to-r from-orange-500 to-orange-700`}
+                      >
                         {de ? 'Spenden' : 'Donate'}
                       </button>
                       <button type="button" className={btnPrimary} style={{ backgroundColor: BLUE }}>
                         Boost
                       </button>
                       {(isLeader || myRole === 'officer') && (
-                        <button type="button" className={btnGhost}>
+                        <button type="button" onClick={() => setManaging(true)} className={btnGhost}>
                           {de ? 'Verwalten' : 'Manage'}
                         </button>
                       )}
@@ -972,6 +1052,25 @@ export default function DevClans() {
                         {clan.kind === 'community' ? (de ? 'Community-Shop' : 'Community shop') : de ? 'Clan-Shop' : 'Clan shop'}
                       </button>
                     </div>
+
+                    {/* YouTuber / streamer of a community (provisional links) */}
+                    {clan.channels && (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <a href={clan.channels.youtube} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#e62117' }}>
+                          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+                            <path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2C.5 9.1.5 12 .5 12s0 2.9.5 4.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-4.8.5-4.8s0-2.9-.5-4.8zM9.8 15.2V8.8l5.8 3.2z" />
+                          </svg>
+                          YouTube
+                        </a>
+                        <a href={clan.channels.twitch} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#9146ff' }}>
+                          <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
+                            <path fill="currentColor" d="M4 2 2.5 6.5v13.7h5V23h2.8l2.8-2.8h4.2L21.5 15V2zm15.6 11.5-3 3h-4.8l-2.5 2.5v-2.5H6.4V3.9h13.2zM16.5 7.2h-1.8v5h1.8zm-4.8 0H9.9v5h1.8z" />
+                          </svg>
+                          Twitch
+                        </a>
+                        <p className="text-xs text-zinc-500 sm:col-span-2">{de ? 'Vorläufige Links (Suche nach dem Kanal), bis die echten Kanäle eingetragen sind. Logo und Banner stammen später vom Kanal des YouTubers / Streamers.' : 'Provisional links (a search for the channel) until the real channels are entered. Logo and banner will later come from the channel of the YouTuber / streamer.'}</p>
+                      </div>
+                    )}
 
                     {/* join / leave: ONE clan per player, communities have no such limit */}
                     {(() => {
@@ -985,7 +1084,7 @@ export default function DevClans() {
                         : inOtherClan
                           ? de ? `Du bist schon in [${member.clan!.tag}]` : `You are already in [${member.clan!.tag}]`
                           : full
-                            ? de ? 'Clan ist voll (100 / 100)' : 'Clan is full (100 / 100)'
+                            ? de ? `Clan ist voll (${limit} / ${limit})` : `Clan is full (${limit} / ${limit})`
                             : requested
                               ? de ? 'Anfrage gesendet' : 'Request sent'
                               : clan.open
@@ -1264,6 +1363,18 @@ export default function DevClans() {
             setCreating(false)
             go({ section: null, view: null, clan: c.tag, tab: 'overview' })
           }}
+        />
+      )}
+
+      {managing && clan && clan.kind === 'clan' && (
+        <ManageClanDialog
+          de={de}
+          clan={clan}
+          slots={slotsOf(clan) ?? CLAN_LIMIT}
+          plutonium={plutoniumOf(clan)}
+          isLeader={isLeader}
+          onClose={() => setManaging(false)}
+          onUpgrade={() => patchState(clan.tag, (cur) => ({ slots: Math.min(CLAN_LIMIT, (slotsOf(clan) ?? CLAN_LIMIT) + SLOT_STEP), plutonium: (cur.plutonium ?? 0) - UPGRADE_COST }))}
         />
       )}
 

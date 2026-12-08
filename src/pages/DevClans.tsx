@@ -939,7 +939,7 @@ export default function DevClans() {
                         </button>
                       )}
                       <button type="button" className={btnGhost}>
-                        {de ? 'Clan-Shop' : 'Clan shop'}
+                        {clan.kind === 'community' ? (de ? 'Community-Shop' : 'Community shop') : de ? 'Clan-Shop' : 'Clan shop'}
                       </button>
                     </div>
 

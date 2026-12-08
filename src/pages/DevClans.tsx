@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { Link, useSearchParams } from 'react-router-dom'
 import { CLAN_LIMIT, DEMO_CLANS, LOOK_COST, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
+import { hasForbiddenWord } from '../lib/clanNameFilter'
 
 // Prototype for OpenFront's clan system (profile menu > Development > Clan & Community). The whole page imitates the OpenFront web client 1:1 (background,
 // top navigation, the clan window with its tabs, list, Overview / Members / Game history / Donations, and the dialogs) so that the OpenFront developers
@@ -359,8 +360,10 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
   const nameTaken = taken.some((c) => normName(c.name) === normName(name))
   const tagFormatOk = TAG_RE.test(tag)
   const tagTaken = taken.some((c) => c.tag.toUpperCase() === tag.toUpperCase())
+  const nameClean = !hasForbiddenWord(name)
+  const tagClean = !hasForbiddenWord(tag)
   const notInClan = currentClan == null
-  const ok = notInClan && nameLenOk && !nameTaken && tagFormatOk && !tagTaken
+  const ok = notInClan && nameLenOk && !nameTaken && nameClean && tagFormatOk && !tagTaken && tagClean
 
   /** One line of the checklist: grey until the field is touched, then green or red. */
   const rule = (good: boolean, text: string, touched: boolean) => (
@@ -406,8 +409,10 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
             {rule(notInClan, de ? 'Du bist in keinem Clan (ein Spieler kann nur in einem Clan sein)' : 'You are in no clan (a player can only be in one clan)', true)}
             {rule(nameLenOk, de ? `Name: ${NAME_MIN} bis ${NAME_MAX} Zeichen` : `Name: ${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
             {rule(!nameTaken, de ? 'Name: noch nicht vergeben' : 'Name: not taken yet', name.length > 0)}
+            {rule(nameClean, de ? 'Name: keine unerlaubten Wörter' : 'Name: no forbidden words', name.length > 0)}
             {rule(tagFormatOk, de ? 'Kürzel: 2 bis 5 Zeichen, nur Buchstaben und Zahlen' : 'Tag: 2 to 5 characters, letters and numbers only', tag.length > 0)}
             {rule(!tagTaken, de ? 'Kürzel: noch nicht vergeben' : 'Tag: not taken yet', tag.length > 0)}
+            {rule(tagClean, de ? 'Kürzel: keine unerlaubten Wörter' : 'Tag: no forbidden words', tag.length > 0)}
           </ul>
         </Card>
 
@@ -415,14 +420,14 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
           <label htmlFor="clan-name">
             <Label>{de ? 'Clan-Name' : 'Clan name'}</Label>
           </label>
-          <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${inputCls} ${name.length > 0 && (!nameLenOk || nameTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
+          <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${inputCls} ${name.length > 0 && (!nameLenOk || nameTaken || !nameClean) ? 'border-red-500/70' : 'border-white/10'}`} />
         </div>
 
         <div className="space-y-2">
           <label htmlFor="clan-tag">
             <Label>{de ? 'Clan-Kürzel (Tag)' : 'Clan tag'}</Label>
           </label>
-          <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${inputCls} uppercase ${tag.length > 0 && (!tagFormatOk || tagTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
+          <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${inputCls} uppercase ${tag.length > 0 && (!tagFormatOk || tagTaken || !tagClean) ? 'border-red-500/70' : 'border-white/10'}`} />
         </div>
 
         <div className="space-y-2">

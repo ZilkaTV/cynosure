@@ -662,6 +662,7 @@ export default function DevClans() {
   const [gameFilter, setGameFilter] = useState<'ALL' | Game['mode']>('ALL')
   const [donTab, setDonTab] = useState<'recent' | 'top' | 'payouts'>('recent')
   const [donFilter, setDonFilter] = useState<'all' | 'caps' | 'plutonium'>('all')
+  const [commFilter, setCommFilter] = useState<'all' | 'nation' | 'creator'>('all')
   const [sortBy, setSortBy] = useState<'role' | 'name' | 'wins'>('role')
   const [sortDesc, setSortDesc] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -750,8 +751,8 @@ export default function DevClans() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const mine = (c: DemoClan) => (c.kind === 'clan' ? member.clan?.tag === c.tag : member.communities.includes(c.tag))
-    return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))).sort((a, b) => b.members - a.members)
-  }, [allClans, section, view, query, member])
+    return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))).sort((a, b) => b.members - a.members)
+  }, [allClans, section, view, query, member, commFilter])
 
   const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.leads.includes(c.tag) ? 'leader' : member.communities.includes(c.tag) ? 'member' : null)
   /** Clans have members; communities have followers (and an owner and moderators). */
@@ -944,6 +945,18 @@ export default function DevClans() {
                 ]}
               />
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+                {section === 'community' && view !== 'map' && (
+                  <Segmented
+                    small
+                    value={commFilter}
+                    onChange={setCommFilter}
+                    items={[
+                      ['all', de ? 'Alle' : 'All'],
+                      ['nation', de ? 'Nationen' : 'Nations'],
+                      ['creator', 'Creator'],
+                    ]}
+                  />
+                )}
                 {view === 'map' && <p className="py-20 text-center text-sm text-zinc-500">{de ? 'Die Clan-Karte ist in OpenFront noch in der Alpha. Hier nicht Teil des Prototyps.' : 'The clan map is still alpha in OpenFront. Not part of this prototype.'}</p>}
                 {view === 'browse' && (
                   <>

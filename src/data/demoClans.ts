@@ -3,6 +3,8 @@
 // or written to OpenFront. Logos and banners a "leader" sets in the demo stay in this browser (localStorage).
 
 export type ClanKind = 'clan' | 'community'
+/** Communities are either a country / language (nation) or belong to a YouTuber / streamer (creator). */
+export type CommunityType = 'nation' | 'creator'
 
 export interface DemoMember {
   name: string
@@ -14,6 +16,7 @@ export interface DemoClan {
   tag: string
   name: string
   kind: ClanKind
+  type?: CommunityType
   /** Clans are capped at 100 members, communities have no limit. */
   members: number
   open: boolean
@@ -52,6 +55,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'UN',
     name: 'The Ultimus Rex Community',
     kind: 'community',
+    type: 'creator',
     members: 1850,
     open: true,
     boosted: true,
@@ -68,6 +72,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'ROYS',
     name: 'The Lonely Millenial Community',
     kind: 'community',
+    type: 'creator',
     members: 1240,
     open: true,
     boosted: true,
@@ -84,6 +89,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'JR',
     name: 'The DougyJR Community',
     kind: 'community',
+    type: 'creator',
     members: 980,
     open: true,
     boosted: false,
@@ -100,6 +106,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'NVR',
     name: 'The NVR Kn Community',
     kind: 'community',
+    type: 'creator',
     members: 730,
     open: true,
     boosted: false,
@@ -116,6 +123,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'GER',
     name: 'German Community',
     kind: 'community',
+    type: 'nation',
     members: 5200,
     open: true,
     boosted: false,
@@ -131,6 +139,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'FR',
     name: 'French Community',
     kind: 'community',
+    type: 'nation',
     members: 3100,
     open: true,
     boosted: false,
@@ -146,6 +155,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'ES',
     name: 'Spanish Community',
     kind: 'community',
+    type: 'nation',
     members: 2400,
     open: true,
     boosted: false,
@@ -161,6 +171,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'IT',
     name: 'Italian Community',
     kind: 'community',
+    type: 'nation',
     members: 1800,
     open: true,
     boosted: false,
@@ -176,6 +187,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'PL',
     name: 'Polish Community',
     kind: 'community',
+    type: 'nation',
     members: 1500,
     open: true,
     boosted: false,
@@ -191,6 +203,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tag: 'NL',
     name: 'Dutch Community',
     kind: 'community',
+    type: 'nation',
     members: 2100,
     open: true,
     boosted: false,

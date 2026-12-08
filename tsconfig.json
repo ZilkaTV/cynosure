@@ -281,6 +281,9 @@
     },
     {
       "path": "./src/vendor/openfront-core-8981bf9"
+    },
+    {
+      "path": "./src/vendor/openfront-core-fdcc0a3"
     }
   ]
 }

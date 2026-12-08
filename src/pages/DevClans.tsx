@@ -338,7 +338,7 @@ function ImageEditor({ what, src, de, onSave, onCancel }: { what: 'logo' | 'bann
 }
 
 /** "Create a clan": every requirement is shown up front and checked live (also against every clan and community that exists). */
-function CreateClanDialog({ de, taken, currentClan, onLeave, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; onLeave: () => void; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
+function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
   const [name, setName] = useState('')
   const [tag, setTag] = useState('')
   const [open, setOpen] = useState(true)
@@ -398,11 +398,6 @@ function CreateClanDialog({ de, taken, currentClan, onLeave, onCreate, onCancel 
             {rule(tagFormatOk, de ? 'Kürzel: 2 bis 5 Zeichen, nur Buchstaben und Zahlen' : 'Tag: 2 to 5 characters, letters and numbers only', tag.length > 0)}
             {rule(!tagTaken, de ? 'Kürzel: noch nicht vergeben' : 'Tag: not taken yet', tag.length > 0)}
           </ul>
-          {!notInClan && (
-            <button type="button" onClick={onLeave} className="pt-1 text-xs font-bold uppercase tracking-wider text-red-400 hover:underline">
-              {de ? `[${currentClan}] jetzt verlassen` : `Leave [${currentClan}] now`}
-            </button>
-          )}
         </Card>
 
         <div className="space-y-2">
@@ -1232,7 +1227,6 @@ export default function DevClans() {
           de={de}
           taken={allClans}
           currentClan={member.clan?.tag ?? null}
-          onLeave={() => setMember((m) => ({ ...m, clan: null }))}
           onCancel={() => setCreating(false)}
           onCreate={(c) => {
             setCreated((prev) => [...prev, c])

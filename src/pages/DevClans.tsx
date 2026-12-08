@@ -248,29 +248,29 @@ function ImageEditor({ what, src, de, onSave, onCancel }: { what: 'logo' | 'bann
 }
 
 /** "Create a clan": name and tag are checked live against the rules and against every clan and community that exists. */
-function CreateClanDialog({ de, taken, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
+function CreateClanDialog({ de, taken, currentClan, onLeave, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; onLeave: () => void; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
   const [name, setName] = useState('')
   const [tag, setTag] = useState('')
   const [open, setOpen] = useState(true)
   const [description, setDescription] = useState('')
-  const [touched, setTouched] = useState(false)
 
   const cleanName = name.trim().replace(/\s+/g, ' ')
   const nameLenOk = cleanName.length >= NAME_MIN && cleanName.length <= NAME_MAX
   const nameTaken = taken.some((c) => normName(c.name) === normName(name))
   const tagFormatOk = TAG_RE.test(tag)
   const tagTaken = taken.some((c) => c.tag.toUpperCase() === tag.toUpperCase())
-  const ok = nameLenOk && !nameTaken && tagFormatOk && !tagTaken
+  const notInClan = currentClan == null
+  const ok = notInClan && nameLenOk && !nameTaken && tagFormatOk && !tagTaken
 
-  const rule = (good: boolean, text: string, show = true) => (
-    <li className={`flex items-center gap-2 text-xs ${!show ? 'text-zinc-500' : good ? 'text-emerald-400' : 'text-red-400'}`}>
-      <span aria-hidden>{!show ? '•' : good ? '✓' : '✕'}</span>
+  /** One line of the checklist: grey until the field is touched, then green or red. */
+  const rule = (good: boolean, text: string, touched: boolean) => (
+    <li className={`flex items-center gap-2 text-xs ${!touched ? 'text-zinc-500' : good ? 'text-emerald-400' : 'text-red-400'}`}>
+      <span aria-hidden>{!touched ? '•' : good ? '✓' : '✕'}</span>
       {text}
     </li>
   )
 
   const submit = () => {
-    setTouched(true)
     if (!ok) return
     const t = tag.toUpperCase()
     onCreate({
@@ -300,26 +300,34 @@ function CreateClanDialog({ de, taken, onCreate, onCancel }: { de: boolean; take
       >
         <h2 className="text-xl font-black uppercase tracking-widest text-white">{de ? 'Clan erstellen' : 'Create a clan'}</h2>
 
+        <div className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-3">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">{de ? 'Voraussetzungen' : 'Requirements'}</p>
+          <ul className="space-y-0.5">
+            {rule(notInClan, de ? 'Du bist in keinem Clan (ein Spieler kann nur in einem Clan sein)' : 'You are in no clan (a player can only be in one clan)', true)}
+            {rule(nameLenOk, de ? `Name: ${NAME_MIN} bis ${NAME_MAX} Zeichen` : `Name: ${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
+            {rule(!nameTaken, de ? 'Name: noch nicht vergeben' : 'Name: not taken yet', name.length > 0)}
+            {rule(tagFormatOk, de ? 'Kürzel: 2 bis 5 Zeichen, nur Buchstaben und Zahlen' : 'Tag: 2 to 5 characters, letters and numbers only', tag.length > 0)}
+            {rule(!tagTaken, de ? 'Kürzel: noch nicht vergeben' : 'Tag: not taken yet', tag.length > 0)}
+          </ul>
+          {!notInClan && (
+            <button type="button" onClick={onLeave} className="mt-1 text-xs font-bold uppercase tracking-wider text-red-400 hover:underline">
+              {de ? `[${currentClan}] jetzt verlassen` : `Leave [${currentClan}] now`}
+            </button>
+          )}
+        </div>
+
         <div className="space-y-1.5">
           <label htmlFor="clan-name" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
             {de ? 'Clan-Name' : 'Clan name'}
           </label>
-          <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${input} ${touched && (!nameLenOk || nameTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
-          <ul className="space-y-0.5">
-            {rule(nameLenOk, de ? `${NAME_MIN} bis ${NAME_MAX} Zeichen` : `${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
-            {rule(!nameTaken, de ? 'Dieser Name ist schon vergeben' : 'This name is already taken', name.length > 0 && nameTaken)}
-          </ul>
+          <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${input} ${name.length > 0 && (!nameLenOk || nameTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
         </div>
 
         <div className="space-y-1.5">
           <label htmlFor="clan-tag" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
             {de ? 'Clan-Kürzel (Tag)' : 'Clan tag'}
           </label>
-          <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${input} uppercase ${touched && (!tagFormatOk || tagTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
-          <ul className="space-y-0.5">
-            {rule(tagFormatOk, de ? '2 bis 5 Zeichen, nur Buchstaben und Zahlen' : '2 to 5 characters, letters and numbers only', tag.length > 0)}
-            {rule(!tagTaken, de ? 'Dieses Kürzel ist schon vergeben' : 'This tag is already taken', tag.length > 0 && tagTaken)}
-          </ul>
+          <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${input} uppercase ${tag.length > 0 && (!tagFormatOk || tagTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
         </div>
 
         <div className="space-y-1.5">
@@ -340,7 +348,7 @@ function CreateClanDialog({ de, taken, onCreate, onCancel }: { de: boolean; take
           <button type="button" onClick={onCancel} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
             {de ? 'Abbrechen' : 'Cancel'}
           </button>
-          <button type="submit" className="rounded-lg px-5 py-2 text-xs font-bold uppercase tracking-wider text-white" style={{ backgroundColor: BLUE, opacity: ok ? 1 : 0.5 }}>
+          <button type="submit" disabled={!ok} title={ok ? undefined : de ? 'Erst alle Voraussetzungen erfüllen' : 'Meet all requirements first'} className="rounded-lg px-5 py-2 text-xs font-bold uppercase tracking-wider text-white disabled:cursor-not-allowed disabled:opacity-40" style={{ backgroundColor: BLUE }}>
             {de ? 'Clan erstellen' : 'Create clan'}
           </button>
         </div>
@@ -362,7 +370,6 @@ export default function DevClans() {
   const [created, setCreated] = useState<DemoClan[]>(readCreated)
   const [creating, setCreating] = useState(false)
   const [customsLoaded, setCustomsLoaded] = useState(false)
-  const [notice, setNotice] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
   const logoInput = useRef<HTMLInputElement>(null)
   const bannerInput = useRef<HTMLInputElement>(null)
@@ -565,7 +572,7 @@ export default function DevClans() {
                 <h1 className="text-3xl font-black uppercase tracking-[0.2em] text-white">{section === 'community' ? 'Community' : 'Clans'}</h1>
                 {section === 'clan' && (
                   <div className="ml-auto flex flex-col items-end gap-1">
-                    <button type="button" onClick={() => (member.clan ? setNotice(true) : setCreating(true))} className="rounded-lg px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90" style={{ backgroundColor: BLUE }}>
+                    <button type="button" onClick={() => setCreating(true)} className="rounded-lg px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90" style={{ backgroundColor: BLUE }}>
                       {de ? 'Clan erstellen' : 'Create a clan'}
                     </button>
                   </div>
@@ -842,35 +849,12 @@ export default function DevClans() {
         </div>
       </footer>
 
-      {notice && member.clan && (
-        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true">
-          <div className="w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#11141a] p-6 shadow-2xl">
-            <h2 className="text-xl font-black uppercase tracking-widest text-white">{de ? 'Du bist schon in einem Clan' : 'You are already in a clan'}</h2>
-            <p className="text-sm text-zinc-300">{de ? `Du bist in [${member.clan.tag}]. Ein Spieler kann nur in einem Clan sein, also auch keinen zweiten gründen. Verlasse zuerst deinen Clan.` : `You are in [${member.clan.tag}]. A player can only be in one clan, so you cannot found a second one either. Leave your clan first.`}</p>
-            <div className="flex justify-end gap-3">
-              <button type="button" onClick={() => setNotice(false)} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
-                {de ? 'Schließen' : 'Close'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMember((m) => ({ ...m, clan: null }))
-                  setNotice(false)
-                  setCreating(true)
-                }}
-                className="rounded-lg bg-red-700 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-red-600"
-              >
-                {de ? 'Clan verlassen und neuen erstellen' : 'Leave clan and create a new one'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {creating && (
         <CreateClanDialog
           de={de}
           taken={allClans}
+          currentClan={member.clan?.tag ?? null}
+          onLeave={() => setMember((m) => ({ ...m, clan: null }))}
           onCancel={() => setCreating(false)}
           onCreate={(c) => {
             setCreated((prev) => [...prev, c])

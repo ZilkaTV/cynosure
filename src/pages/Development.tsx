@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { SectionHeading } from '../components/ui'
 import { DEV_PROJECTS, type DevStatus } from '../data/devProjects'
 import { useLanguage } from '../i18n/LanguageContext'
@@ -30,8 +31,15 @@ export default function Development() {
               <p className="mt-2 text-sm text-slate-300">{l(p.description)}</p>
               {p.people && p.people.length > 0 && <p className="mt-3 text-xs text-slate-500">{p.people.join(' · ')}</p>}
               {p.url && <p className="mt-3 text-xs font-semibold text-accent-light">{de ? 'Öffnen ↗' : 'Open ↗'}</p>}
+              {p.route && <p className="mt-3 text-xs font-semibold text-accent-light">{de ? 'Ansehen →' : 'View →'}</p>}
             </>
           )
+          if (p.route)
+            return (
+              <Link key={p.id} to={p.route} className="panel block p-5 transition-colors hover:border-accent hover:bg-base-800/60">
+                {body}
+              </Link>
+            )
           return p.url ? (
             <a key={p.id} href={p.url} target="_blank" rel="noopener noreferrer" className="panel block p-5 transition-colors hover:border-accent hover:bg-base-800/60">
               {body}

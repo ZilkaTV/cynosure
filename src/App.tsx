@@ -30,6 +30,7 @@ const Archive = lazy(() => import('./pages/Archive'))
 const Reports = lazy(() => import('./pages/Reports'))
 const AdminLog = lazy(() => import('./pages/AdminLog'))
 const Development = lazy(() => import('./pages/Development'))
+const DevClans = lazy(() => import('./pages/DevClans'))
 const Survey = lazy(() => import('./pages/Survey'))
 const SurveyResults = lazy(() => import('./pages/SurveyResults'))
 const Poll = lazy(() => import('./pages/Poll'))
@@ -91,6 +92,7 @@ export default function App() {
             <Route path="/reports" element={<Reports />} />
             <Route path="/admin-log" element={<AdminLog />} />
             <Route path="/development" element={<Development />} />
+            <Route path="/development/clans" element={<DevClans />} />
             <Route path="/poll" element={<Poll />} />
             <Route path="/survey" element={<Survey />} />
             <Route path="/survey/results" element={<SurveyResults />} />

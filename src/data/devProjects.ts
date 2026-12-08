@@ -9,13 +9,25 @@ export interface DevProject {
   name: { de: string; en: string }
   status: DevStatus
   description: { de: string; en: string }
-  /** Optional link (repo, demo, tool); opened in a new tab. */
+  /** Optional external link (repo, demo, tool); opened in a new tab. */
   url?: string
+  /** Optional page of this site (a prototype); opened in the same tab. */
+  route?: string
   /** Who works on it (names as shown on the site). */
   people?: string[]
 }
 
 export const DEV_PROJECTS: DevProject[] = [
+  {
+    id: 'clan-community',
+    name: { de: 'Clan & Community (Prototyp)', en: 'Clan & community (prototype)' },
+    status: 'idea',
+    description: {
+      de: 'Ein Vorschlag für das Clan-System von OpenFront, im Look des Spiels: neben Clan gibt es Community (große YouTuber-Communities ohne Limit), Clans haben höchstens 100 Mitglieder, Leader setzen Logo und Banner. Nur zur Veranschaulichung, mit Beispieldaten.',
+      en: 'A proposal for OpenFront\'s clan system in the look of the game: next to Clan there is Community (big YouTuber communities without a limit), clans have at most 100 members, leaders set a logo and a banner. For illustration only, with sample data.',
+    },
+    route: '/development/clans',
+  },
   {
     id: 'mqc-overlay',
     name: { de: "MQC Overlay (Millennial's Quad Cup)", en: "MQC overlay (Millennial's Quad Cup)" },

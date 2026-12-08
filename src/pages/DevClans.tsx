@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CLAN_LIMIT, DEMO_CLANS, LOOK_COST, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
+import { CLAN_LIMIT, CREATE_COST, DEMO_CLANS, LOOK_COST, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 import { hasForbiddenWord } from '../lib/clanNameFilter'
 
@@ -38,6 +38,14 @@ type Membership = { clan: { tag: string; role: Role } | null; communities: strin
 const MEMBER_STORE = 'cyn:demo-membership'
 const CREATED_STORE = 'cyn:demo-created'
 const STATE_STORE = 'cyn:demo-clanstate'
+/** The viewer's own Plutonium (pays for creating a clan and for donations). */
+const WALLET_STORE = 'cyn:demo-wallet'
+const DEFAULT_WALLET = 650
+function readWallet(): number {
+  const raw = localStorage.getItem(WALLET_STORE)
+  const v = Number(raw)
+  return raw != null && Number.isFinite(v) ? v : DEFAULT_WALLET
+}
 /** What a leader changed on a clan in the demo: bought member slots and the Plutonium spent / donated. */
 type ClanState = Record<string, ClanPatch>
 type ClanPatch = { slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
@@ -349,7 +357,7 @@ function ImageEditor({ what, src, de, onSave, onCancel }: { what: 'logo' | 'bann
 }
 
 /** "Create a clan": every requirement is shown up front and checked live (also against every clan and community that exists). */
-function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
+function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; wallet: number; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
   const [name, setName] = useState('')
   const [tag, setTag] = useState('')
   const [open, setOpen] = useState(true)
@@ -363,7 +371,8 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
   const nameClean = !hasForbiddenWord(name)
   const tagClean = !hasForbiddenWord(tag)
   const notInClan = currentClan == null
-  const ok = notInClan && nameLenOk && !nameTaken && nameClean && tagFormatOk && !tagTaken && tagClean
+  const canPay = wallet >= CREATE_COST
+  const ok = notInClan && canPay && nameLenOk && !nameTaken && nameClean && tagFormatOk && !tagTaken && tagClean
 
   /** One line of the checklist: grey until the field is touched, then green or red. */
   const rule = (good: boolean, text: string, touched: boolean) => (
@@ -407,6 +416,7 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
           <Label>{de ? 'Voraussetzungen' : 'Requirements'}</Label>
           <ul className="space-y-1">
             {rule(notInClan, de ? 'Du bist in keinem Clan (ein Spieler kann nur in einem Clan sein)' : 'You are in no clan (a player can only be in one clan)', true)}
+            {rule(canPay, de ? `${CREATE_COST} Plutonium (du hast ${fmtNum(wallet)})` : `${CREATE_COST} Plutonium (you have ${fmtNum(wallet)})`, true)}
             {rule(nameLenOk, de ? `Name: ${NAME_MIN} bis ${NAME_MAX} Zeichen` : `Name: ${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
             {rule(!nameTaken, de ? 'Name: noch nicht vergeben' : 'Name: not taken yet', name.length > 0)}
             {rule(nameClean, de ? 'Name: keine unerlaubten Wörter' : 'Name: no forbidden words', name.length > 0)}
@@ -450,8 +460,9 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
           <button type="button" onClick={onCancel} className={btnGhost}>
             {de ? 'Abbrechen' : 'Cancel'}
           </button>
-          <button type="submit" disabled={!ok} title={ok ? undefined : de ? 'Erst alle Voraussetzungen erfüllen' : 'Meet all requirements first'} className={btnPrimary} style={{ backgroundColor: BLUE }}>
-            {de ? 'Clan erstellen' : 'Create clan'}
+          <button type="submit" disabled={!ok} title={ok ? undefined : de ? 'Erst alle Voraussetzungen erfüllen' : 'Meet all requirements first'} className={`${btnPrimary} flex items-center justify-center gap-2`} style={{ backgroundColor: BLUE }}>
+            {de ? 'Clan erstellen für' : 'Create clan for'} {CREATE_COST}
+            <Plutonium className="h-5 w-5" />
           </button>
         </div>
       </form>
@@ -661,6 +672,7 @@ export default function DevClans() {
   const [created, setCreated] = useState<DemoClan[]>(readCreated)
   const [clanState, setClanState] = useState<ClanState>(readState)
   const [managing, setManaging] = useState(false)
+  const [wallet, setWallet] = useState(readWallet)
   const [creating, setCreating] = useState(false)
   const [customsLoaded, setCustomsLoaded] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
@@ -709,6 +721,13 @@ export default function DevClans() {
       /* the demo just forgets */
     }
   }, [created])
+  useEffect(() => {
+    try {
+      localStorage.setItem(WALLET_STORE, String(wallet))
+    } catch {
+      /* the demo just forgets */
+    }
+  }, [wallet])
   useEffect(() => {
     try {
       localStorage.setItem(STATE_STORE, JSON.stringify(clanState))
@@ -882,6 +901,7 @@ export default function DevClans() {
             setCustoms({})
             setCreated([])
             setClanState({})
+            setWallet(DEFAULT_WALLET)
           }}
           className="rounded px-2 py-0.5 hover:bg-black/10"
         >
@@ -918,6 +938,10 @@ export default function DevClans() {
             <Icon d={ICON.help} className="h-6 w-6" />
             <Icon d={ICON.gear} className="h-6 w-6" />
             <span className="flex items-center gap-1.5 border-b-2 pb-1" style={{ borderColor: BLUE_LIGHT }}>
+              <span className="flex items-center gap-1.5 text-sm font-bold text-emerald-400">
+                <Plutonium className="h-4 w-4" />
+                {fmtNum(wallet)}
+              </span>
               <span className="flex h-8 w-8 items-center justify-center rounded-md border border-amber-700 bg-amber-950 text-xs font-black text-amber-300">70</span>
               <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-pink-400 to-purple-600 text-xs font-bold text-white">ZK</span>
               <Icon d={ICON.chevronDown} className="h-4 w-4" />
@@ -1134,8 +1158,12 @@ export default function DevClans() {
                     <div className="grid gap-4 sm:grid-cols-2">
                       <button
                         type="button"
-                        onClick={() => patchState(clan.tag, (cur) => ({ ...cur, plutonium: (cur.plutonium ?? 0) + 100 }))}
-                        title={de ? 'Demo: spendet 100 Plutonium an den Clan' : 'Demo: donates 100 Plutonium to the clan'}
+                        disabled={wallet < 100}
+                        onClick={() => {
+                          setWallet((w) => w - 100)
+                          patchState(clan.tag, (cur) => ({ ...cur, plutonium: (cur.plutonium ?? 0) + 100 }))
+                        }}
+                        title={de ? 'Spendet 100 Plutonium von dir an den Clan' : 'Donates 100 of your Plutonium to the clan'}
                         className={`${btnPrimary} bg-gradient-to-r from-orange-500 to-orange-700`}
                       >
                         {de ? 'Spenden' : 'Donate'}
@@ -1388,9 +1416,11 @@ export default function DevClans() {
           de={de}
           taken={allClans}
           currentClan={member.clan?.tag ?? null}
+          wallet={wallet}
           onCancel={() => setCreating(false)}
           onCreate={(c) => {
             setCreated((prev) => [...prev, c])
+            setWallet((w) => w - CREATE_COST)
             setMember((m) => ({ ...m, clan: { tag: c.tag, role: 'leader' } }))
             setCreating(false)
             go({ section: null, view: null, clan: c.tag, tab: 'overview' })

@@ -44,6 +44,8 @@ export const SLOT_STEP = 10
 export const UPGRADE_COST = 100
 /** Logo and banner are unlocked once each, for 100 Plutonium from the clan / community balance. */
 export const LOOK_COST = 100
+/** Creating a clan costs the player 500 Plutonium. */
+export const CREATE_COST = 500
 
 const roster = (leader: string, others: [string, number][]): DemoMember[] => [
   { name: leader, role: 'leader', wins: 900 },

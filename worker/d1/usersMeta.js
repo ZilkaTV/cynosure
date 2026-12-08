@@ -29,6 +29,22 @@ export const USERS_META = {
       "discord_avatar"
     ]
   },
+  "cyn_speedrun_runs": {
+    "json": [],
+    "bool": [],
+    "pk": [
+      "game_id"
+    ],
+    "cols": [
+      "game_id",
+      "openfront_id",
+      "seconds",
+      "tiles3min_percent",
+      "spawn_seconds",
+      "metric_version",
+      "checked_at"
+    ]
+  },
   "cyn_speedruns": {
     "json": [],
     "bool": [],

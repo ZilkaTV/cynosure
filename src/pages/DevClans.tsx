@@ -1881,22 +1881,33 @@ export default function DevClans() {
                 {tab === 'fame' && (
                   <Card className="space-y-4 p-5">
                     <Label>Hall of Fame</Label>
-                    <Segmented<FameMode> small value={fameMode} onChange={setFameMode} items={FAME_MODES} />
+                    <div className="flex justify-center">
+                      <Segmented<FameMode> small value={fameMode} onChange={setFameMode} items={FAME_MODES} />
+                    </div>
                     {(() => {
                       if (fameMode === 'clan') {
-                        const ranked = allClans.filter((c) => c.kind === 'clan').sort((a, b) => (b.elo ?? START_ELO) - (a.elo ?? START_ELO) || a.name.localeCompare(b.name))
-                        const own = member.clan ? ranked.findIndex((c) => c.tag === member.clan?.tag) : -1
-                        const shown = ranked.map((c, i) => ({ c, rank: i + 1 })).filter((_, i) => i < 10 || i === own)
+                        // the Elo the clan earned above the start value, split between the players by their wins (sample numbers, the parts add up to the clan's Elo)
+                        const total = Math.max(0, (clan.elo ?? START_ELO) - START_ELO)
+                        const weight = clan.roster.map((m) => m.wins + 1)
+                        const sum = weight.reduce((x, y) => x + y, 0)
+                        const parts = weight.map((w) => Math.floor((total * w) / sum))
+                        let left = total - parts.reduce((x, y) => x + y, 0)
+                        for (const i of weight.map((w, i) => [w, i]).sort((x, y) => y[0] - x[0]).map((x) => x[1])) {
+                          if (left <= 0) break
+                          parts[i] += 1
+                          left -= 1
+                        }
+                        const given = clan.roster.map((m, i) => ({ name: m.name, id: (hash(m.name) % 9000) + 1000, elo: parts[i] })).sort((x, y) => y.elo - x.elo || x.name.localeCompare(y.name))
                         return (
                           <ul className="space-y-2">
-                            {shown.map(({ c, rank }) => (
-                              <li key={c.tag} className={`flex items-center justify-between gap-3 rounded-xl border px-5 py-3 ${c.tag === member.clan?.tag ? FAME_OWN : 'border-white/10 bg-white/[0.04]'}`}>
+                            {given.map((r, i) => (
+                              <li key={r.name} className={`flex items-center justify-between gap-3 rounded-xl border px-5 py-3 ${r.name === OWN_NAME ? FAME_OWN : 'border-white/10 bg-white/[0.04]'}`}>
                                 <span className="flex items-center gap-3">
-                                  <span className="w-9 text-sm font-bold text-zinc-400">#{rank}</span>
-                                  <TagSquare c={c} size={32} />
-                                  <span className="text-[15px] font-bold text-white">{c.name}</span>
+                                  <span className="w-9 text-sm font-bold text-zinc-400">#{i + 1}</span>
+                                  <Icon d={ICON.crown} className={`h-4 w-4 ${i < 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
+                                  <PlayerName name={r.name} verified={false} id={r.id} />
                                 </span>
-                                <span className="text-sm font-bold text-sky-300">{fmtNum(c.elo ?? START_ELO)}</span>
+                                <span className="text-sm font-bold text-sky-300">+{fmtNum(r.elo)} Elo</span>
                               </li>
                             ))}
                           </ul>

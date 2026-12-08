@@ -155,7 +155,7 @@ function drawAdjusted(ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: n
 
 const fmtNum = (n: number) => n.toLocaleString('en-US')
 const PERIOD_LABEL: Record<TaxPeriod, { de: string; en: string }> = { day: { de: 'pro Tag', en: 'per day' }, week: { de: 'pro Woche', en: 'per week' }, month: { de: 'pro Monat', en: 'per month' } }
-const taxLabel = (t: CapTax, de: boolean) => (t.percent === 0 ? (de ? 'Keine Steuer' : 'No tax') : `${t.percent}% ${PERIOD_LABEL[t.period][de ? 'de' : 'en']}`)
+const taxLabel = (t: CapTax, de: boolean) => (t.percent === 0 ? (de ? 'Keine Steuer' : 'No tax') : `${t.percent}% ${de ? 'Caps' : 'caps'} ${PERIOD_LABEL[t.period][de ? 'de' : 'en']}`)
 const hash = (s: string) => [...s].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7)
 const gradient = (hue: number): CSSProperties => ({ backgroundImage: `linear-gradient(120deg, hsl(${hue} 55% 22%), hsl(${(hue + 40) % 360} 60% 32%) 55%, hsl(${(hue + 80) % 360} 50% 18%))` })
 const bannerStyle = (c: DemoClan, custom?: Custom): CSSProperties => (custom?.banner ?? c.banner ? { backgroundImage: `url("${custom?.banner ?? c.banner}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : gradient(c.hue))
@@ -810,7 +810,9 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
           <Card className="space-y-3 p-5">
             <div className="flex items-center justify-between">
               <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
-              <span className="text-lg font-bold text-amber-300">{tax.percent}%</span>
+              <span className="text-lg font-bold text-amber-300">
+                {tax.percent}% {de ? 'Caps' : 'caps'}
+              </span>
             </div>
             <input type="range" min={0} max={TAX_MAX} step={1} value={tax.percent} onChange={(e) => onTax({ ...tax, percent: Number(e.target.value) })} className="w-full" aria-label={de ? 'Cap-Steuer in Prozent' : 'Cap tax in percent'} />
             <Segmented<TaxPeriod>

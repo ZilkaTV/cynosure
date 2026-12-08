@@ -248,6 +248,22 @@ function Emblem({ c, custom, size }: { c: DemoClan; custom?: Custom; size: numbe
   )
 }
 
+type FameMode = 'ffa' | 'duel' | 'duo' | 'team' | 'clan'
+const FAME_MODES: [FameMode, string][] = [
+  ['ffa', 'FFA Rating'],
+  ['duel', '1v1'],
+  ['duo', '2v2'],
+  ['team', 'Team Winscore'],
+  ['clan', 'Clan Elo'],
+]
+/** Your own player name in the demo: it is highlighted in the lists. */
+const OWN_NAME = 'Zilka'
+/** Sample leaderboard rank of a player in one mode (the more wins the better, with some variation per mode). */
+const fameRank = (name: string, wins: number, mode: FameMode) => Math.max(1, Math.round((40000 / (wins + 20)) * (0.6 + (hash(name + mode) % 80) / 100)))
+/** Sample rating shown next to the rank (Team Winscore is a score, the others are Elo-like ratings). */
+const fameValue = (rank: number, mode: FameMode) => (mode === 'team' ? Math.round(60000 / (rank + 5)) : Math.round(2600 - (mode === 'ffa' ? 0 : mode === 'duel' ? 40 : 90) - 250 * Math.log10(rank)))
+const FAME_OWN = 'border-sky-400/40 bg-sky-500/10'
+
 /** Chat of a clan or community: members and followers write, everyone can read. Messages go through the same word filter as clan names. */
 function ClanChat({ de, clan, canWrite, sent, onSend }: { de: boolean; clan: DemoClan; canWrite: boolean; sent: ChatMsg[]; onSend: (text: string) => void }) {
   const [text, setText] = useState('')
@@ -1062,6 +1078,7 @@ export default function DevClans() {
   const [reported, setReported] = useState<string[]>(readReported)
   const [reporting, setReporting] = useState(false)
   const [applying, setApplying] = useState(false)
+  const [fameMode, setFameMode] = useState<FameMode>('ffa')
   const [chats, setChats] = useState<Record<string, ChatMsg[]>>(readChats)
   const [applications, setApplications] = useState<Record<string, Application>>(readApplications)
   const [toast, setToast] = useState<string | null>(null)
@@ -1275,16 +1292,6 @@ export default function DevClans() {
     rows.sort((a, b) => (sortBy === 'name' ? a.name.localeCompare(b.name) : sortBy === 'wins' ? b.wins - a.wins : order[a.role] - order[b.role] || b.wins - a.wins))
     return sortDesc ? rows.reverse() : rows
   }, [clan, memberQuery, sortBy, sortDesc])
-
-  // ── hall of fame: members who are on the OpenFront leaderboard (sample ranks, the better the wins the higher the rank) ──
-  const fame = useMemo(() => {
-    if (!clan) return []
-    return clan.roster
-      .map((m) => ({ name: m.name, id: (hash(m.name) % 9000) + 1000, rank: Math.max(1, Math.round(40000 / (m.wins + 20))) }))
-      .filter((f) => f.rank <= 500)
-      .sort((a, b) => a.rank - b.rank)
-      .slice(0, 10)
-  }, [clan])
 
   // ── donations tab ──
   type Donation = { name: string; id: number; verified: boolean; date: string; amount: number; kind: 'caps' | 'plutonium' }
@@ -1872,23 +1879,53 @@ export default function DevClans() {
 
                 {/* ── hall of fame ── */}
                 {tab === 'fame' && (
-                  <Card className="space-y-3 p-5">
+                  <Card className="space-y-4 p-5">
                     <Label>Hall of Fame</Label>
-                    {fame.length === 0 ? (
-                      <p className="py-6 text-center text-sm text-zinc-500">{de ? 'Noch niemand auf der Rangliste.' : 'Nobody on the leaderboard yet.'}</p>
-                    ) : (
-                      <ul className="space-y-2">
-                        {fame.map((f) => (
-                          <li key={f.name} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-5 py-3.5">
-                            <span className="flex items-center gap-2.5">
-                              <Icon d={ICON.crown} className={`h-4 w-4 ${f.rank <= 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
-                              <PlayerName name={f.name} verified={false} id={f.id} />
-                            </span>
-                            <span className="text-sm font-bold text-zinc-200">#{f.rank} {de ? 'Rangliste' : 'Leaderboard'}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
+                    <Segmented<FameMode> small value={fameMode} onChange={setFameMode} items={FAME_MODES} />
+                    {(() => {
+                      if (fameMode === 'clan') {
+                        const ranked = allClans.filter((c) => c.kind === 'clan').sort((a, b) => (b.elo ?? START_ELO) - (a.elo ?? START_ELO) || a.name.localeCompare(b.name))
+                        const own = member.clan ? ranked.findIndex((c) => c.tag === member.clan?.tag) : -1
+                        const shown = ranked.map((c, i) => ({ c, rank: i + 1 })).filter((_, i) => i < 10 || i === own)
+                        return (
+                          <ul className="space-y-2">
+                            {shown.map(({ c, rank }) => (
+                              <li key={c.tag} className={`flex items-center justify-between gap-3 rounded-xl border px-5 py-3 ${c.tag === member.clan?.tag ? FAME_OWN : 'border-white/10 bg-white/[0.04]'}`}>
+                                <span className="flex items-center gap-3">
+                                  <span className="w-9 text-sm font-bold text-zinc-400">#{rank}</span>
+                                  <TagSquare c={c} size={32} />
+                                  <span className="text-[15px] font-bold text-white">{c.name}</span>
+                                </span>
+                                <span className="text-sm font-bold text-sky-300">{fmtNum(c.elo ?? START_ELO)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )
+                      }
+                      const rows = clan.roster
+                        .map((m) => {
+                          const rank = fameRank(m.name, m.wins, fameMode)
+                          return { name: m.name, id: (hash(m.name) % 9000) + 1000, rank, value: fameValue(rank, fameMode) }
+                        })
+                        .filter((r) => r.rank <= 1000)
+                        .sort((a, b) => a.rank - b.rank)
+                      return rows.length === 0 ? (
+                        <p className="py-6 text-center text-sm text-zinc-500">{de ? 'Noch niemand auf dieser Rangliste.' : 'Nobody on this leaderboard yet.'}</p>
+                      ) : (
+                        <ul className="space-y-2">
+                          {rows.map((r) => (
+                            <li key={r.name} className={`flex items-center justify-between gap-3 rounded-xl border px-5 py-3 ${r.name === OWN_NAME ? FAME_OWN : 'border-white/10 bg-white/[0.04]'}`}>
+                              <span className="flex items-center gap-3">
+                                <span className="w-9 text-sm font-bold text-zinc-400">#{r.rank}</span>
+                                <Icon d={ICON.crown} className={`h-4 w-4 ${r.rank <= 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
+                                <PlayerName name={r.name} verified={false} id={r.id} />
+                              </span>
+                              <span className="text-sm font-bold text-zinc-200">{fmtNum(r.value)}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )
+                    })()}
                   </Card>
                 )}
 

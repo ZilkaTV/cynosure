@@ -1083,7 +1083,7 @@ export default function DevClans() {
     const q = query.trim().toLowerCase()
     const mine = (c: DemoClan) => (c.kind === 'clan' ? member.clan?.tag === c.tag : member.communities.includes(c.tag))
     return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
-      .sort((a, b) => (section === 'clan' ? (b.elo ?? START_ELO) - (a.elo ?? START_ELO) || a.name.localeCompare(b.name) : b.members - a.members))
+      .sort((a, b) => (b.elo ?? START_ELO) - (a.elo ?? START_ELO) || a.name.localeCompare(b.name))
   }, [allClans, section, view, query, member, commFilter])
 
   const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.leads.includes(c.tag) ? 'leader' : member.communities.includes(c.tag) ? 'member' : null)
@@ -1362,7 +1362,7 @@ export default function DevClans() {
                               <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
-                            {c.kind === 'clan' && <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>}
+                            <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>
                             {c.kind === 'clan' && (
                               <span className="text-amber-300/90">
                                 {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
@@ -1444,7 +1444,7 @@ export default function DevClans() {
                     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_360px]">
                       <div className="space-y-5">
                         <Card className="p-5 text-[15px] text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
-                        <div className={`grid gap-5 ${clan.kind === 'clan' ? 'grid-cols-4' : 'grid-cols-2'}`}>
+                        <div className={`grid gap-5 ${clan.kind === 'clan' ? 'grid-cols-4' : 'grid-cols-3'}`}>
                           <Card className="p-5 text-center">
                             <Label>{clan.kind === 'community' ? 'Followers' : de ? 'Mitglieder' : 'Members'}</Label>
                             <p className="mt-2 text-xl font-bold text-white">
@@ -1456,12 +1456,10 @@ export default function DevClans() {
                             <Label>Status</Label>
                             <p className="mt-2 text-xl font-bold text-white">{clan.kind === 'community' ? (myRole === 'leader' ? roleLabel(myRole, clan.kind) : myRole ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following') : full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
                           </Card>
-                          {clan.kind === 'clan' && (
-                            <Card className="p-5 text-center">
-                              <Label>Elo</Label>
-                              <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
-                            </Card>
-                          )}
+                          <Card className="p-5 text-center">
+                            <Label>Elo</Label>
+                            <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
+                          </Card>
                           {clan.kind === 'clan' && (
                             <Card className="p-5 text-center">
                               <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>

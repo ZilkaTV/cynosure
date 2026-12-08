@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CLAN_LIMIT, CREATE_COST, DEMO_CLANS, LOOK_COST, NO_TAX, TAX_MAX, type CapTax, type TaxPeriod, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
+import { CLAN_LIMIT, CREATE_COST, DEMO_CLANS, LOOK_COST, NO_TAX, START_ELO, TAX_MAX, VIEWER, type CapTax, type ClanReqs, type ClanRule, type TaxPeriod, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 import { hasForbiddenWord } from '../lib/clanNameFilter'
 
@@ -36,6 +36,23 @@ type Role = 'leader' | 'officer' | 'member'
 /** The viewer in the demo: ONE clan at most (rule for the real system), any number of communities. */
 type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[]; /** communities the viewer owns */ leads: string[] }
 const MEMBER_STORE = 'cyn:demo-membership'
+const APPLICATION_STORE = 'cyn:demo-applications'
+/** An application to a clan, filled in like the ticket of a clan's Discord. */
+type Application = { name: string; playerId: string; daily: number; mode: string; message: string; at: string }
+function readApplications(): Record<string, Application> {
+  try {
+    const v = JSON.parse(localStorage.getItem(APPLICATION_STORE) ?? '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, Application>) : {}
+  } catch {
+    return {}
+  }
+}
+const MODES = ['FFA', 'Teams', 'HvN', 'Ranked']
+const nowText = () => {
+  const d = new Date()
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
 const REPORTED_STORE = 'cyn:demo-reported'
 function readReported(): string[] {
   try {
@@ -57,7 +74,7 @@ function readWallet(): number {
 }
 /** What a leader changed on a clan in the demo: bought member slots and the Plutonium spent / donated. */
 type ClanState = Record<string, ClanPatch>
-type ClanPatch = { tax?: CapTax; slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
+type ClanPatch = { rules?: ClanRule[]; reqs?: ClanReqs; tax?: CapTax; slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
 function readState(): ClanState {
   try {
     const v = JSON.parse(localStorage.getItem(STATE_STORE) ?? '{}')
@@ -410,6 +427,7 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
       boosted: false,
       plutonium: 0,
       caps: 0,
+      elo: START_ELO,
       description: { de: description.trim() || 'Ein neuer Clan.', en: description.trim() || 'A new clan.' },
       hue: hash(t) % 360,
       roster: [{ name: de ? 'Du' : 'You', role: 'leader', wins: 0 }],
@@ -483,6 +501,151 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
   )
 }
 
+/** The rules of a clan, numbered, each with a title and an explanation. */
+function RulesList({ rules }: { rules: ClanRule[] }) {
+  return (
+    <ol className="space-y-3">
+      {rules.map((r, i) => (
+        <li key={i}>
+          <p className="text-sm font-bold text-white">
+            {i + 1}. {r.title}
+          </p>
+          {r.text && <p className="mt-0.5 text-sm text-zinc-300">{r.text}</p>}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Application to a clan, with the same fields as the ticket of a clan's Discord: in-game name, player ID, how active, preferred mode. */
+function ApplyDialog({ de, clan, rules, checks, needMessage, initial, onSubmit, onClose }: { de: boolean; clan: DemoClan; rules: ClanRule[]; checks: { id: string; text: string; ok: boolean }[]; needMessage: boolean; initial?: Application; onSubmit: (a: Application) => void; onClose: () => void }) {
+  const [name, setName] = useState(initial?.name ?? 'Zilka')
+  const [playerId, setPlayerId] = useState(initial?.playerId ?? '')
+  const [daily, setDaily] = useState(initial?.daily ?? 7)
+  const [mode, setMode] = useState(initial?.mode ?? 'Teams')
+  const [message, setMessage] = useState(initial?.message ?? '')
+  const [accepted, setAccepted] = useState(rules.length === 0 || !!initial)
+  const msgOk = !needMessage || message.trim().length >= 10
+  const idOk = /^[A-Za-z0-9]{6,12}$/.test(playerId.trim())
+  const nameOk = name.trim().length >= 2 && name.trim().length <= 30
+  const reqOk = checks.every((c) => c.ok)
+  const ok = nameOk && idOk && msgOk && reqOk && accepted
+  const title = initial ? (de ? 'Bewerbung bearbeiten' : 'Edit application') : de ? 'Bewerben' : 'Apply'
+  return (
+    <Dialog title={`${title} [${clan.tag}]`} onClose={onClose} label={title}>
+      {rules.length > 0 && (
+        <Card className="space-y-3 p-4">
+          <Label>{de ? 'Regeln' : 'Rules'}</Label>
+          <RulesList rules={rules} />
+        </Card>
+      )}
+      {(checks.length > 0 || needMessage) && (
+        <Card className="space-y-1 p-4">
+          <Label>{de ? 'Voraussetzungen' : 'Requirements'}</Label>
+          <ul className="space-y-1 text-sm">
+            {checks.map((c) => (
+              <li key={c.id} className={c.ok ? 'text-emerald-400' : 'text-red-400'}>
+                {c.ok ? '✓' : '✕'} {c.text}
+              </li>
+            ))}
+            {needMessage && <li className={msgOk ? 'text-emerald-400' : 'text-zinc-400'}>{msgOk ? '✓' : '•'} {de ? 'Nachricht an die Leader (mindestens 10 Zeichen)' : 'Message to the leaders (at least 10 characters)'}</li>}
+          </ul>
+        </Card>
+      )}
+      <div className="grid grid-cols-2 gap-4">
+        <label className="space-y-2">
+          <Label>{de ? 'Name im Spiel' : 'In-game name'}</Label>
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={30} className={`${inputCls} ${nameOk ? 'border-white/10' : 'border-red-500/70'}`} />
+        </label>
+        <label className="space-y-2">
+          <Label>{de ? 'Spieler-ID' : 'Player ID'}</Label>
+          <input value={playerId} onChange={(e) => setPlayerId(e.target.value)} maxLength={12} placeholder="VwrhdELE" className={`${inputCls} ${playerId === '' || idOk ? 'border-white/10' : 'border-red-500/70'}`} />
+        </label>
+        <label className="space-y-2">
+          <Label>{de ? 'Aktiv (Tage pro Woche)' : 'Active daily (days per week)'}</Label>
+          <select value={daily} onChange={(e) => setDaily(Number(e.target.value))} className={`${inputCls} border-white/10`}>
+            {[1, 2, 3, 4, 5, 6, 7].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="space-y-2">
+          <Label>{de ? 'Bevorzugter Modus' : 'Preferred mode'}</Label>
+          <select value={mode} onChange={(e) => setMode(e.target.value)} className={`${inputCls} border-white/10`}>
+            {MODES.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <div className="space-y-2">
+        <label htmlFor="apply-msg">
+          <Label>{needMessage ? (de ? 'Nachricht' : 'Message') : de ? 'Nachricht (optional)' : 'Message (optional)'}</Label>
+        </label>
+        <textarea id="apply-msg" value={message} onChange={(e) => setMessage(e.target.value.slice(0, 300))} rows={3} className={`${inputCls} border-white/10`} />
+      </div>
+      {rules.length > 0 && (
+        <label className="flex items-center gap-2 text-sm text-zinc-200">
+          <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+          {de ? 'Ich habe die Regeln gelesen und akzeptiere sie' : 'I have read and accept the rules'}
+        </label>
+      )}
+      <button type="button" disabled={!ok} onClick={() => onSubmit({ name: name.trim(), playerId: playerId.trim(), daily, mode, message: message.trim(), at: nowText() })} className={`${btnPrimary} w-full`} style={{ backgroundColor: BLUE }}>
+        {initial ? (de ? 'Änderungen speichern' : 'Save changes') : de ? 'Bewerbung senden' : 'Send application'}
+      </button>
+    </Dialog>
+  )
+}
+
+/** The ticket a clan's Discord creates for an application: who applied, how active, and the status. */
+function ApplicationTicket({ de, clan, app, onEdit, onWithdraw }: { de: boolean; clan: DemoClan; app: Application; onEdit: () => void; onWithdraw: () => void }) {
+  const slug = app.name.toLowerCase().replace(/[^a-z0-9]/g, '') || 'player'
+  const field = (label: string, value: ReactNode) => (
+    <div>
+      <p className="text-sm font-bold text-white">{label}</p>
+      <p className="text-sm text-[#dbdee1]">{value}</p>
+    </div>
+  )
+  return (
+    <div className="flex overflow-hidden rounded-lg border border-white/10 bg-[#2b2d31]" aria-label="Clan application">
+      <div className="w-1 shrink-0 bg-[#3b82f6]" />
+      <div className="min-w-0 flex-1 space-y-3 p-4 text-[#dbdee1]">
+        <p className="flex items-center gap-2 text-lg font-bold text-white">
+          <Icon d={ICON.shield} className="h-5 w-5 text-sky-400" />
+          Clan Application: ticket-{slug}-{(hash(clan.tag + app.name) % 900) + 100}
+        </p>
+        <p className="text-sm">
+          Welcome <span className="rounded bg-[#5865f2]/30 px-1 font-medium text-[#c9cdfb]">@{app.name}</span>! Your application for <b className="text-white">{clan.name}</b> has been created.
+        </p>
+        <p className="text-sm">Leadership will review your information below.</p>
+        <div className="grid grid-cols-3 gap-x-4 gap-y-3">
+          {field('👤 In-Game Name', app.name)}
+          {field('🆔 Player ID', app.playerId)}
+          {field('⏰ Active Daily', app.daily)}
+          {field('🎮 Preferred Mode', app.mode)}
+          {field('📊 Status', <b className="text-white">⏳ PENDING</b>)}
+        </div>
+        {app.message && <p className="text-sm italic text-zinc-300">“{app.message}”</p>}
+        <p className="text-xs text-zinc-400">
+          {clan.tag} Clan Ticket System • Admins & Applicants can click Edit to update responses • {app.at}
+        </p>
+        <div className="flex gap-3">
+          <button type="button" onClick={onEdit} className="rounded-md bg-[#4e5058] px-4 py-1.5 text-sm font-semibold text-white hover:bg-[#5d6069]">
+            {de ? 'Bearbeiten' : 'Edit'}
+          </button>
+          <button type="button" onClick={onWithdraw} className="rounded-md px-4 py-1.5 text-sm font-semibold text-red-300 hover:bg-white/5">
+            {de ? 'Zurückziehen' : 'Withdraw'}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /** The reasons of OpenFront's player report (botting, griefing, inappropriate username, teaming) plus two for what is new here: a clan's logo and banner. */
 const REPORT_REASONS = [
   { id: 'inappropriate_name', de: 'Unangemessener Name oder Kürzel', en: 'Inappropriate name or tag' },
@@ -528,12 +691,15 @@ function ReportDialog({ de, clan, onSubmit, onClose }: { de: boolean; clan: Demo
 }
 
 /** "Manage": member slots (clans), logo and banner (unlocked once for 100 Plutonium each), channel links (communities). */
-function ManageDialog({ de, clan, slots, plutonium, isLeader, tax, onTax, logoUnlocked, bannerUnlocked, hasCustom, channels, error, onClose, onUpgrade, onUnlock, onPick, onResetLook, onSaveChannels }: {
+function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRules, tax, onTax, logoUnlocked, bannerUnlocked, hasCustom, channels, error, onClose, onUpgrade, onUnlock, onPick, onResetLook, onSaveChannels }: {
   de: boolean
   clan: DemoClan
   slots: number | null
   plutonium: number
   isLeader: boolean
+  rules: ClanRule[]
+  reqs: ClanReqs
+  onRules: (rules: ClanRule[], reqs: ClanReqs) => void
   tax: CapTax
   onTax: (t: CapTax) => void
   logoUnlocked: boolean
@@ -555,6 +721,19 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, tax, onTax, logoUn
   const [tw, setTw] = useState(channels?.twitch ?? '')
   const urlOk = (v: string) => v.trim() === '' || /^https:\/\/\S+$/.test(v.trim())
   const linksOk = urlOk(yt) && urlOk(tw)
+  const [rulesText, setRulesText] = useState(rules.map((r) => (r.text ? `${r.title} | ${r.text}` : r.title)).join('\n'))
+  const [minWins, setMinWins] = useState(String(reqs.minWins ?? 0))
+  const [minLevel, setMinLevel] = useState(String(reqs.minLevel ?? 0))
+  const [needMsg, setNeedMsg] = useState(!!reqs.message)
+  const ruleLines = rulesText.split('\n').map((l) => l.trim()).filter(Boolean)
+  const parsedRules: ClanRule[] = ruleLines.map((l) => {
+    const i = l.indexOf('|')
+    const title = (i < 0 ? l : l.slice(0, i)).trim()
+    const text = i < 0 ? '' : l.slice(i + 1).trim()
+    return text ? { title, text } : { title }
+  })
+  const rulesOk = parsedRules.length <= 10 && parsedRules.every((r) => r.title.length > 0 && r.title.length <= 60 && (r.text?.length ?? 0) <= 300 && !hasForbiddenWord(`${r.title} ${r.text ?? ''}`))
+  const num = (v: string, max: number) => Math.min(max, Math.max(0, Math.floor(Number(v) || 0)))
   const buyLabel = (cost: number) => (
     <>
       {de ? 'Freischalten für' : 'Unlock for'} {cost}
@@ -624,6 +803,31 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, tax, onTax, logoUn
                 ['month', de ? 'Pro Monat' : 'Per month'],
               ]}
             />
+          </Card>
+        )}
+
+        {isLeader && isClan && (
+          <Card className="space-y-3 p-5">
+            <Label>{de ? 'Regeln (eine pro Zeile: Titel | Erklärung)' : 'Rules (one per line: title | explanation)'}</Label>
+            <textarea value={rulesText} onChange={(e) => setRulesText(e.target.value)} rows={4} className={`${inputCls} ${rulesOk ? 'border-white/10' : 'border-red-500/70'}`} />
+            <Label>{de ? 'Voraussetzungen für Bewerber' : 'Requirements for applicants'}</Label>
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="text-xs text-zinc-400">{de ? 'Siege (mindestens)' : 'Wins (minimum)'}</span>
+                <input type="number" min={0} max={100000} value={minWins} onChange={(e) => setMinWins(e.target.value)} className={`${inputCls} border-white/10`} />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs text-zinc-400">{de ? 'Level (mindestens)' : 'Level (minimum)'}</span>
+                <input type="number" min={0} max={100} value={minLevel} onChange={(e) => setMinLevel(e.target.value)} className={`${inputCls} border-white/10`} />
+              </label>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-zinc-200">
+              <input type="checkbox" checked={needMsg} onChange={(e) => setNeedMsg(e.target.checked)} />
+              {de ? 'Bewerber müssen eine Nachricht schreiben' : 'Applicants must write a message'}
+            </label>
+            <button type="button" disabled={!rulesOk} onClick={() => onRules(parsedRules, { minWins: num(minWins, 100000) || undefined, minLevel: num(minLevel, 100) || undefined, message: needMsg || undefined })} className={`${btnPrimary} w-full`} style={{ backgroundColor: BLUE }}>
+              {de ? 'Speichern' : 'Save'}
+            </button>
           </Card>
         )}
 
@@ -753,6 +957,8 @@ export default function DevClans() {
   const [wallet, setWallet] = useState(readWallet)
   const [reported, setReported] = useState<string[]>(readReported)
   const [reporting, setReporting] = useState(false)
+  const [applying, setApplying] = useState(false)
+  const [applications, setApplications] = useState<Record<string, Application>>(readApplications)
   const [toast, setToast] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [customsLoaded, setCustomsLoaded] = useState(false)
@@ -810,6 +1016,13 @@ export default function DevClans() {
       /* the demo just forgets */
     }
   }, [reported])
+  useEffect(() => {
+    try {
+      localStorage.setItem(APPLICATION_STORE, JSON.stringify(applications))
+    } catch {
+      /* the demo just forgets */
+    }
+  }, [applications])
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(null), 2500)
@@ -869,7 +1082,8 @@ export default function DevClans() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const mine = (c: DemoClan) => (c.kind === 'clan' ? member.clan?.tag === c.tag : member.communities.includes(c.tag))
-    return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))).sort((a, b) => b.members - a.members)
+    return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
+      .sort((a, b) => (section === 'clan' ? (b.elo ?? START_ELO) - (a.elo ?? START_ELO) || a.name.localeCompare(b.name) : b.members - a.members))
   }, [allClans, section, view, query, member, commFilter])
 
   const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.leads.includes(c.tag) ? 'leader' : member.communities.includes(c.tag) ? 'member' : null)
@@ -878,6 +1092,16 @@ export default function DevClans() {
     kind === 'community' ? (r === 'leader' ? (de ? 'Inhaber' : 'Owner') : r === 'officer' ? 'Moderator' : 'Follower') : r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'
   /** Member slots of a clan (communities have none) and the current Plutonium balance (sample value + what was donated / spent in the demo). */
   const slotsOf = (c: DemoClan) => (c.kind === 'clan' ? clanState[c.tag]?.slots ?? c.slots ?? CLAN_LIMIT : null)
+  const rulesOf = (c: DemoClan) => clanState[c.tag]?.rules ?? c.rules ?? []
+  const reqsOf = (c: DemoClan): ClanReqs => clanState[c.tag]?.reqs ?? c.reqs ?? {}
+  /** The requirements of a clan, checked against the viewer. */
+  const checksOf = (c: DemoClan) => {
+    const r = reqsOf(c)
+    const out: { id: string; text: string; ok: boolean }[] = []
+    if (r.minWins) out.push({ id: 'wins', ok: VIEWER.wins >= r.minWins, text: de ? `Mindestens ${fmtNum(r.minWins)} Siege (du hast ${fmtNum(VIEWER.wins)})` : `At least ${fmtNum(r.minWins)} wins (you have ${fmtNum(VIEWER.wins)})` })
+    if (r.minLevel) out.push({ id: 'level', ok: VIEWER.level >= r.minLevel, text: de ? `Mindestens Level ${r.minLevel} (du hast ${VIEWER.level})` : `At least level ${r.minLevel} (you have ${VIEWER.level})` })
+    return out
+  }
   const taxOf = (c: DemoClan): CapTax => clanState[c.tag]?.tax ?? c.tax ?? NO_TAX
   const channelsOf = (c: DemoClan) => clanState[c.tag]?.channels ?? c.channels
   const plutoniumOf = (c: DemoClan) => c.plutonium + (clanState[c.tag]?.plutonium ?? 0)
@@ -998,6 +1222,7 @@ export default function DevClans() {
             setClanState({})
             setWallet(DEFAULT_WALLET)
             setReported([])
+            setApplications({})
           }}
           className="rounded px-2 py-0.5 hover:bg-black/10"
         >
@@ -1137,6 +1362,7 @@ export default function DevClans() {
                               <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
+                            {c.kind === 'clan' && <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>}
                             {c.kind === 'clan' && (
                               <span className="text-amber-300/90">
                                 {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
@@ -1218,7 +1444,7 @@ export default function DevClans() {
                     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_360px]">
                       <div className="space-y-5">
                         <Card className="p-5 text-[15px] text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
-                        <div className={`grid gap-5 ${clan.kind === 'clan' ? 'grid-cols-3' : 'grid-cols-2'}`}>
+                        <div className={`grid gap-5 ${clan.kind === 'clan' ? 'grid-cols-4' : 'grid-cols-2'}`}>
                           <Card className="p-5 text-center">
                             <Label>{clan.kind === 'community' ? 'Followers' : de ? 'Mitglieder' : 'Members'}</Label>
                             <p className="mt-2 text-xl font-bold text-white">
@@ -1232,11 +1458,36 @@ export default function DevClans() {
                           </Card>
                           {clan.kind === 'clan' && (
                             <Card className="p-5 text-center">
+                              <Label>Elo</Label>
+                              <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
+                            </Card>
+                          )}
+                          {clan.kind === 'clan' && (
+                            <Card className="p-5 text-center">
                               <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
                               <p className="mt-2 text-xl font-bold text-amber-300">{taxLabel(taxOf(clan), de)}</p>
                             </Card>
                           )}
                         </div>
+                        {clan.kind === 'clan' && rulesOf(clan).length > 0 && (
+                          <Card className="space-y-3 p-5">
+                            <Label>{de ? 'Regeln' : 'Rules'}</Label>
+                            <RulesList rules={rulesOf(clan)} />
+                          </Card>
+                        )}
+                        {clan.kind === 'clan' && (checksOf(clan).length > 0 || reqsOf(clan).message) && (
+                          <Card className="space-y-2 p-5">
+                            <Label>{de ? 'Voraussetzungen' : 'Requirements'}</Label>
+                            <ul className="space-y-1 text-sm">
+                              {checksOf(clan).map((c) => (
+                                <li key={c.id} className={myRole ? 'text-zinc-200' : c.ok ? 'text-emerald-400' : 'text-red-400'}>
+                                  {myRole ? '•' : c.ok ? '✓' : '✕'} {c.text}
+                                </li>
+                              ))}
+                              {reqsOf(clan).message && <li className="text-zinc-200">• {de ? 'Kurze Nachricht an die Leader' : 'A short message to the leaders'}</li>}
+                            </ul>
+                          </Card>
+                        )}
                       </div>
                       {/* Discord card: the banner is the splash picture */}
                       <div className="overflow-hidden rounded-xl border border-indigo-400/25 bg-indigo-950/40">
@@ -1289,11 +1540,30 @@ export default function DevClans() {
                       </button>
                     </div>
 
+                    {/* the ticket of your application */}
+                    {clan.kind === 'clan' && !myRole && member.requests.includes(clan.tag) && applications[clan.tag] && (
+                      <ApplicationTicket
+                        de={de}
+                        clan={clan}
+                        app={applications[clan.tag]}
+                        onEdit={() => setApplying(true)}
+                        onWithdraw={() => {
+                          setMember((m) => ({ ...m, requests: m.requests.filter((t) => t !== clan.tag) }))
+                          setApplications((a) => {
+                            const n = { ...a }
+                            delete n[clan.tag]
+                            return n
+                          })
+                        }}
+                      />
+                    )}
+
                     {/* join / leave: ONE clan per player, communities have no such limit */}
                     {(() => {
                       const inOtherClan = clan.kind === 'clan' && member.clan != null && member.clan.tag !== clan.tag
                       const requested = member.requests.includes(clan.tag)
-                      const blocked = !myRole && (inOtherClan || full || requested)
+                      const unmet = clan.kind === 'clan' && !myRole && checksOf(clan).some((c) => !c.ok)
+      const blocked = !myRole && (inOtherClan || full || requested || unmet)
                       const label = myRole
                         ? clan.kind === 'clan'
                           ? de ? 'Clan verlassen' : 'Leave clan'
@@ -1303,16 +1573,18 @@ export default function DevClans() {
                           : full
                             ? de ? `Clan ist voll (${limit} / ${limit})` : `Clan is full (${limit} / ${limit})`
                             : requested
-                              ? de ? 'Anfrage gesendet' : 'Request sent'
-                              : clan.open
+                              ? de ? 'Bewerbung gesendet' : 'Application sent'
+                              : unmet
+                                ? de ? 'Voraussetzungen nicht erfüllt' : 'Requirements not met'
+                                : clan.open
                                 ? clan.kind === 'clan' ? (de ? 'Clan beitreten' : 'Join clan') : de ? 'Community folgen' : 'Follow community'
-                                : clan.kind === 'clan' ? (de ? 'Beitritt anfragen' : 'Request to join') : de ? 'Folgen anfragen' : 'Request to follow'
+                                : clan.kind === 'clan' ? (de ? 'Bewerben' : 'Apply') : de ? 'Folgen anfragen' : 'Request to follow'
                       return (
                         <div className="space-y-2">
                           <button
                             type="button"
                             disabled={blocked}
-                            onClick={() => (myRole ? leave(clan) : join(clan))}
+                            onClick={() => (myRole ? leave(clan) : clan.kind === 'clan' && !clan.open ? setApplying(true) : join(clan))}
                             className={`${myRole ? btnGhost : btnPrimary} w-full ${myRole ? '!text-red-300' : ''}`}
                             style={myRole ? undefined : { backgroundColor: BLUE }}
                           >
@@ -1562,6 +1834,24 @@ export default function DevClans() {
         />
       )}
 
+      {applying && clan && (
+        <ApplyDialog
+          de={de}
+          clan={clan}
+          rules={rulesOf(clan)}
+          checks={checksOf(clan)}
+          needMessage={!!reqsOf(clan).message}
+          initial={applications[clan.tag]}
+          onClose={() => setApplying(false)}
+          onSubmit={(app) => {
+            const again = !!applications[clan.tag]
+            if (!member.requests.includes(clan.tag)) join(clan)
+            setApplications((a) => ({ ...a, [clan.tag]: app }))
+            setApplying(false)
+            setToast(again ? (de ? 'Bewerbung aktualisiert!' : 'Application updated!') : de ? 'Bewerbung gesendet!' : 'Application sent!')
+          }}
+        />
+      )}
       {reporting && clan && (
         <ReportDialog
           de={de}
@@ -1606,6 +1896,9 @@ export default function DevClans() {
           slots={slotsOf(clan)}
           plutonium={plutoniumOf(clan)}
           isLeader={isLeader}
+          rules={rulesOf(clan)}
+          reqs={reqsOf(clan)}
+          onRules={(rules, reqs) => patchState(clan.tag, (cur) => ({ ...cur, rules, reqs }))}
           tax={taxOf(clan)}
           onTax={(t) => patchState(clan.tag, (cur) => ({ ...cur, tax: t }))}
           logoUnlocked={!!clanState[clan.tag]?.logoUnlocked}

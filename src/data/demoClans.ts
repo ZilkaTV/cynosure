@@ -23,6 +23,8 @@ export interface DemoClan {
   boosted: boolean
   plutonium: number
   caps: number
+  /** Elo of a clan (clans only): the clan list is sorted by it, highest first. */
+  elo?: number
   description: { de: string; en: string }
   /** Preset colours of the banner (a picture is used instead once a leader sets one). */
   hue: number
@@ -34,6 +36,9 @@ export interface DemoClan {
   channels?: { youtube: string; twitch?: string }
   /** Member slots of a clan: starts at 10, the leader buys +10 for 100 Plutonium up to 100. */
   slots?: number
+  /** The clan's own rules (free text, one per entry) and what it asks of applicants. */
+  rules?: ClanRule[]
+  reqs?: ClanReqs
   /** Cap tax of a clan (none set = 0%). */
   tax?: CapTax
   discord?: string
@@ -41,11 +46,27 @@ export interface DemoClan {
 }
 
 export const CLAN_LIMIT = 100
+/** A new clan starts with this Elo. */
+export const START_ELO = 1000
 export const SLOT_START = 10
 export const SLOT_STEP = 10
 export const UPGRADE_COST = 100
 /** Logo and banner are unlocked once each, for 100 Plutonium from the clan / community balance. */
 export const LOOK_COST = 100
+/** One rule of a clan: a title and an optional explanation. */
+export interface ClanRule {
+  title: string
+  text?: string
+}
+/** What a clan asks of applicants (the leader sets it in Manage). */
+export interface ClanReqs {
+  minWins?: number
+  minLevel?: number
+  /** Applicants have to write a short message to the leaders. */
+  message?: boolean
+}
+/** The player the demo shows the page to: used to check the requirements of a clan. */
+export const VIEWER = { wins: 124, level: 70 }
 /** The leader sets a cap tax between 0 and 10 percent, collected per day, week or month. */
 export const TAX_MAX = 10
 export type TaxPeriod = 'day' | 'week' | 'month'
@@ -228,6 +249,26 @@ export const DEMO_CLANS: DemoClan[] = [
     roster: roster('Dutch Lead', [['Mod One', 300], ['Mod Two', 260], ['Follower A', 120], ['Follower B', 90]]),
   },
   {
+    tag: 'JRC',
+    name: 'The Juniors Clan',
+    kind: 'clan',
+    members: 58,
+    slots: 70,
+    rules: [{ title: 'JR Team Games', text: "Don't play Team Games solo while wearing the JR tag. Remove the tag if playing alone." }, { title: 'No Pre-Arranged Teaming', text: 'Zero tolerance for teaming in any match. No pre-arranged teaming in any game mode, including FFA and Team Games.' }, { title: 'Consistent Identity', text: 'Your OpenFront username and Discord server nickname must match exactly.' }, { title: 'Activity Requirement', text: 'New members must reach JR Bronze (25 JR-tagged games) within 30 days of joining or risk removal for inactivity.' }, { title: 'Represent JR in the JR Server', text: 'JR Core members must not use or promote another clan tag in their nickname within the JR server. You are free to represent other clans outside of the JR server.' }, { title: 'Play to Win', text: 'Always make a genuine effort to win and compete at your best.' }, { title: 'Grow the Community', text: 'Respect others, play fair, and help grow the OpenFront community.' }],
+    reqs: { minLevel: 10 },
+    tax: { percent: 2, period: 'month' },
+    open: false,
+    boosted: true,
+    plutonium: 320,
+    caps: 41_800,
+    elo: 1688,
+    description: { de: 'Der Clan rund um DougyJR. Bewerbung über das Ticket-System.', en: 'The clan around DougyJR. Apply through the ticket system.' },
+    hue: 200,
+    logo: '/community/jr-logo.jpg',
+    banner: '/community/jr-banner.jpg',
+    roster: roster('Dougy', [['Officer A', 410], ['Officer B', 380], ['Member A', 170], ['Member B', 150]]),
+  },
+  {
     tag: 'CYN',
     name: 'Cynosure',
     kind: 'clan',
@@ -236,9 +277,12 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: true,
     plutonium: 530,
     caps: 128_450,
+    elo: 1840,
     description: { de: 'Cynosure [CYN]: der deutschsprachige OpenFront-Clan mit eigener Seite, Events und Statistiken.', en: 'Cynosure [CYN]: the OpenFront clan with its own site, events and statistics.' },
     hue: 215,
     slots: 50,
+    rules: [{ title: 'Respekt', text: 'Kein Beleidigen, kein Spam.' }, { title: 'Kein Teaming gegen Clan-Mitglieder' }, { title: 'Aktiv bleiben', text: 'Mindestens einmal pro Woche spielen.' }],
+    reqs: { minWins: 50, minLevel: 10 },
     tax: { percent: 2, period: 'week' },
     logo: '/logo.png',
     discord: 'https://discord.gg/',
@@ -253,9 +297,12 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: true,
     plutonium: 0,
     caps: 182,
+    elo: 1755,
     description: { de: 'Fast voll: nur noch 3 Plätze frei.', en: 'Almost full: only 3 spots left.' },
     hue: 190,
     slots: 100,
+    rules: [{ title: 'No cheating or botting' }, { title: 'Follow the leaders in clan wars' }],
+    reqs: { minWins: 100, minLevel: 20 },
     tax: { percent: 5, period: 'day' },
     roster: roster('Vanguard Lead', [['Officer A', 480], ['Officer B', 450], ['Member A', 200], ['Member B', 180]]),
   },
@@ -268,9 +315,11 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: true,
     plutonium: 250,
     caps: 50_419,
+    elo: 1602,
     description: { de: 'Ein lockerer Clan für alle Modi.', en: 'A relaxed clan for every mode.' },
     hue: 335,
     slots: 70,
+    reqs: { minLevel: 30 },
     tax: { percent: 0, period: 'week' },
     roster: roster('KLPD Lead', [['Officer A', 420], ['Officer B', 400], ['Member A', 190], ['Member B', 170]]),
   },
@@ -283,9 +332,11 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: true,
     plutonium: 50,
     caps: 66_449,
+    elo: 1320,
     description: { de: 'Wir senden voll. Open für alle, die Spaß haben wollen.', en: 'We full send. Open to everybody who wants to have fun.' },
     hue: 100,
     slots: 90,
+    rules: [{ title: 'Have fun, no toxicity' }],
     tax: { percent: 10, period: 'month' },
     roster: roster('Full Sender', [['Officer A', 440], ['Officer B', 410], ['Member A', 210], ['Member B', 190]]),
   },
@@ -299,6 +350,7 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 0,
     caps: 120,
+    elo: 1390,
     description: { de: 'Ganz neuer Clan, 3 von 10 Plätzen belegt.', en: 'Brand new clan, 3 of 10 slots taken.' },
     hue: 300,
     roster: roster('Pixel Boss', [['Officer A', 90], ['Officer B', 70], ['Member A', 40], ['Member B', 30]]),
@@ -313,6 +365,7 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 40,
     caps: 2300,
+    elo: 1250,
     description: { de: 'Kleiner Clan, fast voll (9 / 10).', en: 'Small clan, almost full (9 / 10).' },
     hue: 185,
     roster: roster('Nova Lead', [['Officer A', 90], ['Officer B', 70], ['Member A', 40], ['Member B', 30]]),
@@ -323,11 +376,14 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 17,
     slots: 20,
+    rules: [{ title: 'Pack first', text: 'Play together, win together.' }],
+    reqs: { minLevel: 15 },
     tax: { percent: 4, period: 'week' },
     open: true,
     boosted: true,
     plutonium: 150,
     caps: 9800,
+    elo: 1540,
     description: { de: 'Rudel mit 20 Plätzen.', en: 'A pack with 20 slots.' },
     hue: 240,
     roster: roster('Alpha Wolf', [['Officer A', 90], ['Officer B', 70], ['Member A', 40], ['Member B', 30]]),
@@ -338,11 +394,14 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 30,
     slots: 30,
+    rules: [{ title: 'Be on time for scrims' }],
+    reqs: { minWins: 150 },
     tax: { percent: 3, period: 'week' },
     open: false,
     boosted: false,
     plutonium: 310,
     caps: 18450,
+    elo: 1540,
     description: { de: 'Voll (30 / 30). Beitritt nur auf Einladung.', en: 'Full (30 / 30). Invite only.' },
     hue: 350,
     roster: roster('Drift King', [['Officer A', 90], ['Officer B', 70], ['Member A', 40], ['Member B', 30]]),
@@ -358,6 +417,7 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: true,
     plutonium: 420,
     caps: 31200,
+    elo: 1100,
     description: { de: 'Mittelgroßer Clan mit 40 Plätzen.', en: 'A mid-sized clan with 40 slots.' },
     hue: 55,
     roster: roster('Brit Lead', [['Officer A', 90], ['Officer B', 70], ['Member A', 40], ['Member B', 30]]),
@@ -368,11 +428,14 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 22,
     slots: 40,
+    rules: [{ title: 'We recruit after a short trial' }, { title: 'No clan hopping' }],
+    reqs: { minWins: 100, message: true },
     tax: { percent: 7, period: 'month' },
     open: false,
     boosted: false,
     plutonium: 210,
     caps: 14700,
+    elo: 1475,
     description: { de: 'Nur auf Einladung, wir suchen gezielt Leute.', en: 'Invite only, we pick our people.' },
     hue: 275,
     roster: roster('Shadow Lead', [['Officer A', 120], ['Officer B', 90], ['Member A', 50], ['Member B', 40]]),
@@ -383,11 +446,14 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 55,
     slots: 60,
+    rules: [{ title: 'Be active', text: 'At least 5 days a week.' }, { title: 'Voice chat', text: 'Required in clan games.' }, { title: 'No alt accounts' }],
+    reqs: { minWins: 500, minLevel: 40, message: true },
     tax: { percent: 6, period: 'day' },
     open: false,
     boosted: false,
     plutonium: 380,
     caps: 48900,
+    elo: 1688,
     description: { de: 'Eingeschworener Clan, Beitritt nur auf Anfrage.', en: 'A tight clan, join by request only.' },
     hue: 200,
     roster: roster('Iron Lead', [['Officer A', 120], ['Officer B', 90], ['Member A', 50], ['Member B', 40]]),
@@ -398,10 +464,13 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 8,
     slots: 10,
+    rules: [{ title: 'Top players only' }],
+    reqs: { minWins: 2000, minLevel: 80, message: true },
     open: false,
     boosted: false,
     plutonium: 60,
     caps: 5200,
+    elo: 1912,
     description: { de: 'Klein und exklusiv: 10 Plätze, nur auf Einladung.', en: 'Small and exclusive: 10 slots, invite only.' },
     hue: 45,
     roster: roster('Elite One', [['Officer A', 120], ['Officer B', 90], ['Member A', 50], ['Member B', 40]]),

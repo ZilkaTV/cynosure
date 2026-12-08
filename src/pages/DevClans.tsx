@@ -36,6 +36,15 @@ type Role = 'leader' | 'officer' | 'member'
 /** The viewer in the demo: ONE clan at most (rule for the real system), any number of communities. */
 type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[]; /** communities the viewer owns */ leads: string[] }
 const MEMBER_STORE = 'cyn:demo-membership'
+const REPORTED_STORE = 'cyn:demo-reported'
+function readReported(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(REPORTED_STORE) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
 const CREATED_STORE = 'cyn:demo-created'
 const STATE_STORE = 'cyn:demo-clanstate'
 /** The viewer's own Plutonium (pays for creating a clan and for donations). */
@@ -161,6 +170,7 @@ const ICON = {
   crown: 'M3 8l4 4 5-7 5 7 4-4-2 11H5z',
   shield: 'M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6z',
   person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+  siren: 'M7 18v-6a5 5 0 0 1 10 0v6M5 21h14M12 3v2M4.2 7.2l1.4 1.4M19.8 7.2l-1.4 1.4',
 }
 
 const Cap = ({ className = 'h-4 w-4' }: { className?: string }) => <img src={BOTTLE_CAP} alt="" className={className} />
@@ -473,6 +483,50 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
   )
 }
 
+/** The reasons of OpenFront's player report (botting, griefing, inappropriate username, teaming) plus two for what is new here: a clan's logo and banner. */
+const REPORT_REASONS = [
+  { id: 'inappropriate_name', de: 'Unangemessener Name oder Kürzel', en: 'Inappropriate name or tag' },
+  { id: 'inappropriate_image', de: 'Unangemessenes Logo oder Banner', en: 'Inappropriate logo or banner' },
+  { id: 'botting', de: 'Botting', en: 'Botting' },
+  { id: 'griefing', de: 'Griefing', en: 'Griefing' },
+  { id: 'teaming', de: 'Teaming', en: 'Teaming' },
+] as const
+
+/** Same flow as OpenFront's "Report player": pick one reason, submit, nothing comes back to the reporter. */
+function ReportDialog({ de, clan, onSubmit, onClose }: { de: boolean; clan: DemoClan; onSubmit: () => void; onClose: () => void }) {
+  const [reason, setReason] = useState<string | null>(null)
+  const title = clan.kind === 'clan' ? (de ? 'Clan melden' : 'Report clan') : de ? 'Community melden' : 'Report community'
+  return (
+    <Dialog title={title} onClose={onClose} label={title}>
+      <Card className="flex items-center gap-3 px-4 py-3">
+        <Logo c={clan} size={36} />
+        <span className="min-w-0 flex-1 truncate text-sm font-semibold text-zinc-100">{clan.name}</span>
+        <span className="text-xs font-bold text-zinc-400">[{clan.tag}]</span>
+      </Card>
+      <div className="flex flex-col gap-1" role="radiogroup">
+        {REPORT_REASONS.map((r) => {
+          const selected = reason === r.id
+          return (
+            <button
+              key={r.id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              onClick={() => setReason(r.id)}
+              className={`w-full rounded-lg border px-3 py-2 text-left text-sm font-semibold transition-colors ${selected ? 'border-red-400/60 bg-red-500/15 text-red-300' : 'border-white/10 bg-white/[0.04] text-zinc-200 hover:bg-white/10'}`}
+            >
+              {de ? r.de : r.en}
+            </button>
+          )
+        })}
+      </div>
+      <button type="button" disabled={reason === null} onClick={onSubmit} className="w-full rounded-lg border border-red-400/40 bg-red-500/15 py-2.5 text-sm font-semibold text-red-300 transition-colors hover:bg-red-500/25 disabled:cursor-not-allowed disabled:opacity-40">
+        {de ? 'Meldung senden' : 'Submit report'}
+      </button>
+    </Dialog>
+  )
+}
+
 /** "Manage": member slots (clans), logo and banner (unlocked once for 100 Plutonium each), channel links (communities). */
 function ManageDialog({ de, clan, slots, plutonium, isLeader, tax, onTax, logoUnlocked, bannerUnlocked, hasCustom, channels, error, onClose, onUpgrade, onUnlock, onPick, onResetLook, onSaveChannels }: {
   de: boolean
@@ -697,6 +751,9 @@ export default function DevClans() {
   const [clanState, setClanState] = useState<ClanState>(readState)
   const [managing, setManaging] = useState(false)
   const [wallet, setWallet] = useState(readWallet)
+  const [reported, setReported] = useState<string[]>(readReported)
+  const [reporting, setReporting] = useState(false)
+  const [toast, setToast] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [customsLoaded, setCustomsLoaded] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
@@ -746,6 +803,18 @@ export default function DevClans() {
       /* the demo just forgets */
     }
   }, [created])
+  useEffect(() => {
+    try {
+      localStorage.setItem(REPORTED_STORE, JSON.stringify(reported))
+    } catch {
+      /* the demo just forgets */
+    }
+  }, [reported])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 2500)
+    return () => clearTimeout(t)
+  }, [toast])
   useEffect(() => {
     try {
       localStorage.setItem(WALLET_STORE, String(wallet))
@@ -928,6 +997,7 @@ export default function DevClans() {
             setCreated([])
             setClanState({})
             setWallet(DEFAULT_WALLET)
+            setReported([])
           }}
           className="rounded px-2 py-0.5 hover:bg-black/10"
         >
@@ -1251,6 +1321,14 @@ export default function DevClans() {
                         </div>
                       )
                     })()}
+
+                    {/* report (same flow as OpenFront's "Report player"); not for your own clan */}
+                    {!myRole && (
+                      <button type="button" disabled={reported.includes(clan.tag)} onClick={() => setReporting(true)} className={`${btnGhost} flex w-full items-center justify-center gap-2 !text-red-300 disabled:opacity-50`}>
+                        <Icon d={ICON.siren} className="h-4 w-4" />
+                        {reported.includes(clan.tag) ? (de ? 'Gemeldet' : 'Reported') : de ? 'Melden' : 'Report'}
+                      </button>
+                    )}
                   </>
                 )}
 
@@ -1484,6 +1562,23 @@ export default function DevClans() {
         />
       )}
 
+      {reporting && clan && (
+        <ReportDialog
+          de={de}
+          clan={clan}
+          onClose={() => setReporting(false)}
+          onSubmit={() => {
+            setReported((r) => (r.includes(clan.tag) ? r : [...r, clan.tag]))
+            setReporting(false)
+            setToast(de ? 'Meldung gesendet!' : 'Report sent!')
+          }}
+        />
+      )}
+      {toast && (
+        <div role="status" className="fixed bottom-6 left-1/2 z-[400] -translate-x-1/2 rounded-lg border border-white/10 bg-[#0e1218] px-5 py-3 text-sm font-semibold text-white shadow-2xl">
+          {toast}
+        </div>
+      )}
       <input
         ref={logoInput}
         type="file"

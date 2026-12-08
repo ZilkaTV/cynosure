@@ -299,7 +299,7 @@ export const DEMO_CLANS: DemoClan[] = [
     description: { de: 'Cynosure [CYN]: der deutschsprachige OpenFront-Clan mit eigener Seite, Events und Statistiken.', en: 'Cynosure [CYN]: the OpenFront clan with its own site, events and statistics.' },
     hue: 215,
     slots: 50,
-    rules: [{ title: 'Respekt', text: 'Kein Beleidigen, kein Spam.' }, { title: 'Kein Teaming gegen Clan-Mitglieder' }, { title: 'Aktiv bleiben', text: 'Mindestens einmal pro Woche spielen.' }],
+    rules: [{ title: 'Respect', text: 'No insults, no spam.' }, { title: 'No teaming against clan members' }, { title: 'Stay active', text: 'Play at least once a week.' }],
     reqs: { minWins: 50, minLevel: 10 },
     tax: { percent: 2, period: 'week' },
     logo: '/logo.png',

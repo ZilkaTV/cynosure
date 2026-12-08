@@ -1,16 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { CLAN_LIMIT, DEMO_CLANS, type ClanKind, type DemoClan } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 
-// Prototype for OpenFront's clan system (menu: profile > Development > Clan & Community). It copies the look of OpenFront's clan screen (list, detail with
-// Overview / Members / Match history / Donations) and adds two things: a Community section next to the clans (big YouTuber communities, no member limit;
-// clans are capped at 100 members) and a logo + banner a leader can set (the banner sits behind the clan's name and behind the page, like on the new player
-// cards). Sample data only (src/data/demoClans.ts); logos and banners set here stay in this browser.
+// Prototype for OpenFront's clan system (profile menu > Development > Clan & Community). The whole page imitates the OpenFront web client 1:1 (its
+// background, top navigation and the clan modal with its tabs, list and detail view) so that the OpenFront developers see the idea in their own look.
+// It covers the whole window, so none of the cynclan.com navigation is visible. Added on top of what OpenFront has: a Community section (big YouTuber
+// communities, no member limit), clans capped at 100 members, and a logo + banner a leader can set (the banner sits behind the tag and the name and,
+// faded out, behind the whole page - like on the new player cards). Sample data only (src/data/demoClans.ts); logos and banners set here stay in this browser.
 
 const STORE = 'cyn:demo-clans'
+const BLUE = '#0084d1' // OpenFront "malibu blue"
+const BLUE_LIGHT = '#3fa9f5' // OpenFront "aquarius"
+const BG_IMAGE = 'https://cdn.ofedge.io/game_assets/_assets/images/background.e795d7faa9e4.webp'
+
 type Custom = { logo?: string; banner?: string }
 type Customs = Record<string, Custom>
+type View = 'mine' | ClanKind
 
 function readCustoms(): Customs {
   try {
@@ -47,27 +53,59 @@ async function shrink(file: File, w: number, h: number): Promise<string> {
 
 const fmtNum = (n: number) => n.toLocaleString('de-DE')
 const gradient = (hue: number): CSSProperties => ({ backgroundImage: `linear-gradient(120deg, hsl(${hue} 55% 22%), hsl(${(hue + 40) % 360} 60% 32%) 55%, hsl(${(hue + 80) % 360} 50% 18%))` })
+const bannerStyle = (c: DemoClan, custom?: Custom): CSSProperties => (custom?.banner ? { backgroundImage: `url(${custom.banner})`, backgroundSize: 'cover', backgroundPosition: 'center' } : gradient(c.hue))
+const fade = (dir: string): CSSProperties => ({ maskImage: `linear-gradient(${dir}, black 30%, transparent)`, WebkitMaskImage: `linear-gradient(${dir}, black 30%, transparent)` })
 
-function bannerStyle(c: DemoClan, custom?: Custom): CSSProperties {
-  return custom?.banner ? { backgroundImage: `url(${custom.banner})`, backgroundSize: 'cover', backgroundPosition: 'center' } : gradient(c.hue)
-}
-
+/** The clan logo; without one OpenFront shows the tag on a square. */
 function Logo({ c, custom, size }: { c: DemoClan; custom?: Custom; size: number }) {
   const src = custom?.logo ?? c.logo
   const box: CSSProperties = { width: size, height: size }
   return src ? (
-    <img src={src} alt="" style={box} className="shrink-0 rounded-lg border border-white/10 bg-base-900 object-cover" />
+    <img src={src} alt="" style={box} className="shrink-0 rounded-lg border border-white/10 bg-zinc-900 object-cover" />
   ) : (
-    <span style={{ ...box, background: `hsl(${c.hue} 45% 24%)` }} className="flex shrink-0 items-center justify-center rounded-lg border border-white/10 text-[11px] font-bold tracking-wide text-white">
+    <span style={{ ...box, background: `hsl(${c.hue} 45% 24%)`, fontSize: Math.max(9, size / 4.2) }} className="flex shrink-0 items-center justify-center rounded-lg border border-white/10 font-bold tracking-wide text-white">
       {c.tag}
     </span>
   )
 }
 
-function Chip({ children, tone }: { children: string; tone: 'blue' | 'green' | 'red' }) {
-  const cls = tone === 'blue' ? 'border-sky-500/60 bg-sky-500/10 text-sky-300' : tone === 'green' ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : 'border-red-500/60 bg-red-500/10 text-red-300'
-  return <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${cls}`}>{children}</span>
+/** [TAG] with the banner behind it. */
+function TagChip({ c, custom, big }: { c: DemoClan; custom?: Custom; big?: boolean }) {
+  return (
+    <span className={`shrink-0 rounded-md border border-white/25 font-bold tracking-wide text-white shadow-md ${big ? 'px-2.5 py-1 text-sm' : 'px-1.5 py-0.5 text-[11px]'}`} style={bannerStyle(c, custom)}>
+      <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">[{c.tag}]</span>
+    </span>
+  )
 }
+
+function Pill({ children, tone }: { children: ReactNode; tone: 'blue' | 'green' | 'red' | 'gray' }) {
+  const cls =
+    tone === 'blue' ? 'border-sky-500/60 bg-sky-500/10 text-sky-300' : tone === 'green' ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : tone === 'red' ? 'border-red-500/60 bg-red-500/10 text-red-300' : 'border-white/20 bg-white/5 text-zinc-300'
+  return <span className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${cls}`}>{children}</span>
+}
+
+/** OpenFront's own tab strip: capital letters, the active one underlined in blue. */
+function Tabs<T extends string>({ items, value, onChange, center }: { items: [T, string][]; value: T; onChange: (v: T) => void; center?: boolean }) {
+  return (
+    <div className={`flex gap-1 border-b border-white/10 ${center ? 'justify-center' : ''}`} role="tablist">
+      {items.map(([k, label]) => (
+        <button
+          key={k}
+          type="button"
+          role="tab"
+          aria-selected={value === k}
+          onClick={() => onChange(k)}
+          className={`-mb-px border-b-2 px-4 py-3 text-xs font-bold uppercase tracking-wider transition-colors ${value === k ? 'text-white' : 'border-transparent text-zinc-400 hover:text-white'}`}
+          style={value === k ? { borderColor: BLUE_LIGHT, color: BLUE_LIGHT } : undefined}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => <div className={`rounded-xl border border-white/10 bg-white/5 ${className}`}>{children}</div>
 
 export default function DevClans() {
   const { language } = useLanguage()
@@ -75,17 +113,17 @@ export default function DevClans() {
   const [params, setParams] = useSearchParams()
   const [customs, setCustoms] = useState<Customs>(readCustoms)
   const [query, setQuery] = useState('')
-  const [sort, setSort] = useState<'members' | 'caps' | 'name'>('members')
-  const [filter, setFilter] = useState<'all' | 'open' | 'invite'>('all')
-  const [asLeader, setAsLeader] = useState(false)
+  const [asLeader, setAsLeader] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const logoInput = useRef<HTMLInputElement>(null)
   const bannerInput = useRef<HTMLInputElement>(null)
 
-  const kind: ClanKind = params.get('view') === 'community' ? 'community' : 'clan'
+  const raw = params.get('view')
+  const view: View = raw === 'community' ? 'community' : raw === 'mine' ? 'mine' : 'clan'
   const tag = params.get('clan')
   const tab = params.get('tab') ?? 'overview'
   const clan = tag ? DEMO_CLANS.find((c) => c.tag === tag) : undefined
+  const MY_TAG = 'CYN' // in the demo the viewer is the leader of Cynosure
 
   useEffect(() => {
     try {
@@ -95,16 +133,25 @@ export default function DevClans() {
     }
   }, [customs, de])
 
+  // the page covers the window: no scrolling of the site behind it
+  useEffect(() => {
+    const prev = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    return () => {
+      document.body.style.overflow = prev
+    }
+  }, [])
+
   const go = (next: Record<string, string | null>) => {
     const p = new URLSearchParams(params)
     for (const [k, v] of Object.entries(next)) v == null ? p.delete(k) : p.set(k, v)
-    setParams(p, { replace: false })
+    setParams(p)
   }
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return DEMO_CLANS.filter((c) => c.kind === kind && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)) && (filter === 'all' || (filter === 'open') === c.open)).sort((a, b) => (sort === 'name' ? a.name.localeCompare(b.name) : sort === 'caps' ? b.caps - a.caps : b.members - a.members))
-  }, [kind, query, filter, sort])
+    return DEMO_CLANS.filter((c) => (view === 'mine' ? c.tag === MY_TAG : c.kind === view) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))).sort((a, b) => b.members - a.members)
+  }, [view, query])
 
   const setCustom = (t: string, patch: Custom | null) =>
     setCustoms((prev) => {
@@ -125,230 +172,263 @@ export default function DevClans() {
     }
   }
 
-  const tabs: [string, string][] = [
-    ['overview', de ? 'Übersicht' : 'Overview'],
-    ['members', de ? 'Mitglieder' : 'Members'],
-    ['games', de ? 'Spielverlauf' : 'Match history'],
-    ['donations', de ? 'Spenden' : 'Donations'],
-  ]
-  const tabCls = (on: boolean) => `border-b-2 px-4 py-3 text-xs font-bold uppercase tracking-wider transition-colors ${on ? 'border-sky-400 text-sky-400' : 'border-transparent text-slate-400 hover:text-white'}`
+  const custom = clan ? customs[clan.tag] : undefined
+  const limit = clan?.kind === 'clan' ? CLAN_LIMIT : null
+  const full = clan != null && limit != null && clan.members >= limit
+  const isLeader = clan?.tag === MY_TAG && asLeader
 
-  // ── detail ──
-  if (clan) {
-    const custom = customs[clan.tag]
-    const limit = clan.kind === 'clan' ? CLAN_LIMIT : null
-    const full = limit != null && clan.members >= limit
-    return (
-      <div className="relative -mx-4 -mt-4 min-h-[70vh] sm:-mx-6">
-        {/* the banner behind the whole page, fading out downwards (like the new player cards) */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-80 opacity-60" style={{ ...bannerStyle(clan, custom), maskImage: 'linear-gradient(to bottom, black 30%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, black 30%, transparent)' }} aria-hidden />
-        <div className="relative mx-auto max-w-4xl space-y-4 px-4 pb-10 pt-4 sm:px-6">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => go({ clan: null, tab: null })} aria-label={de ? 'Zurück' : 'Back'} className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-base-900/70 text-slate-200 hover:bg-base-800">
-              ←
-            </button>
-            <Logo c={clan} custom={custom} size={44} />
-            <div className="min-w-0 flex-1">
-              <h1 className="truncate font-display text-2xl font-bold uppercase tracking-wide text-white">{clan.name}</h1>
-              {clan.kind === 'community' && <p className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">{de ? 'Community' : 'Community'}</p>}
-            </div>
-            {/* the tag chip has the banner as its background */}
-            <span className="shrink-0 rounded-md border border-white/25 px-2.5 py-1 text-xs font-bold tracking-wide text-white shadow-md" style={bannerStyle(clan, custom)}>
-              <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">[{clan.tag}]</span>
-            </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-4 pl-14 text-sm font-semibold">
-            <span className="text-emerald-400">{fmtNum(clan.plutonium)} <span className="text-[11px] font-normal text-slate-400">Plutonium</span></span>
-            <span className="text-orange-400">{fmtNum(clan.caps)} <span className="text-[11px] font-normal text-slate-400">{de ? 'Flaschendeckel' : 'Caps'}</span></span>
-          </div>
+  const navItems = [de ? 'Spielen' : 'Play', 'Shop', de ? 'Inventar' : 'Inventory', de ? 'Rangliste' : 'Leaderboard', 'Clans']
 
-          <div className="flex gap-1 border-b border-white/10">
-            {tabs.map(([k, label]) => (
-              <button key={k} type="button" onClick={() => go({ tab: k })} className={tabCls(tab === k)}>
-                {label}
-              </button>
-            ))}
-          </div>
+  return (
+    <div className="fixed inset-0 z-[200] flex flex-col overflow-hidden bg-[#0a0f1a] font-sans text-zinc-100" lang={language}>
+      {/* OpenFront's page background */}
+      <div className="pointer-events-none absolute inset-0 opacity-30" style={{ backgroundImage: `url(${BG_IMAGE})`, backgroundSize: 'cover', backgroundPosition: 'center' }} aria-hidden />
+      {/* the banner of the opened clan behind the whole page, fading out downwards */}
+      {clan && <div className="pointer-events-none absolute inset-x-0 top-0 h-[26rem] opacity-50" style={{ ...bannerStyle(clan, custom), ...fade('to bottom') }} aria-hidden />}
 
-          {tab === 'overview' && (
-            <div className="space-y-4">
-              <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
-                <div className="space-y-4">
-                  <p className="rounded-xl border border-white/10 bg-base-900/70 p-4 text-sm text-slate-200">{de ? clan.description.de : clan.description.en}</p>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div className="rounded-xl border border-white/10 bg-base-900/70 p-4 text-center">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{de ? 'Mitglieder' : 'Members'}</p>
-                      <p className="mt-1 text-lg font-bold text-white">
-                        {fmtNum(clan.members)}
-                        {limit != null && <span className="text-sm font-semibold text-slate-400"> / {limit}</span>}
-                      </p>
-                      {limit == null && <p className="text-[10px] text-slate-500">{de ? 'kein Limit' : 'no limit'}</p>}
-                    </div>
-                    <div className="rounded-xl border border-white/10 bg-base-900/70 p-4 text-center">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Status</p>
-                      <p className="mt-1 text-lg font-bold text-white">{full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite only'}</p>
-                    </div>
-                  </div>
-                </div>
-                <div className="rounded-xl border border-indigo-400/20 bg-indigo-950/40 p-4">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-200">Discord</p>
-                  <div className="mt-3 flex items-center gap-3">
-                    <Logo c={clan} custom={custom} size={40} />
-                    <p className="text-sm font-semibold text-white">[{clan.tag}] {clan.name}</p>
-                  </div>
-                  <button type="button" disabled className="mt-4 w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs font-bold uppercase tracking-wide text-white opacity-60">
-                    {de ? 'Discord öffnen (Demo)' : 'Open Discord (demo)'}
-                  </button>
+      {/* strip of the prototype: the only thing that is not OpenFront */}
+      <div className="relative z-10 flex items-center gap-3 bg-amber-500/90 px-4 py-1 text-[11px] font-semibold text-black">
+        <Link to="/development" className="rounded px-2 py-0.5 hover:bg-black/10">
+          ← {de ? 'Zurück zu Cynosure' : 'Back to Cynosure'}
+        </Link>
+        <span className="flex-1 text-center">{de ? 'Prototyp für OpenFront: Clan- & Community-System · Beispieldaten, nichts wird gespeichert' : 'Prototype for OpenFront: clan & community system · sample data, nothing is saved'}</span>
+        <label className="flex cursor-pointer items-center gap-1.5">
+          <input type="checkbox" checked={asLeader} onChange={(e) => setAsLeader(e.target.checked)} />
+          {de ? 'Als Leader von [CYN] ansehen' : 'View as leader of [CYN]'}
+        </label>
+      </div>
+
+      {/* OpenFront top navigation */}
+      <header className="relative z-10 flex h-14 shrink-0 items-center gap-6 border-b border-white/10 bg-zinc-900/90 px-4 backdrop-blur sm:px-6">
+        <span className="flex items-center gap-2 text-lg font-black tracking-tight text-white">
+          <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke={BLUE_LIGHT} strokeWidth="2" aria-hidden>
+            <path d="M12 2 3 7v6c0 5 3.8 8.4 9 9 5.2-.6 9-4 9-9V7z" />
+            <path d="m8.5 12 2.5 2.5 4.5-5" />
+          </svg>
+          OPENFRONT
+        </span>
+        <nav className="hidden items-center gap-1 sm:flex">
+          {navItems.map((item) => {
+            const on = item === 'Clans'
+            return (
+              <span key={item} className={`rounded-lg px-3 py-1.5 text-xs font-bold uppercase tracking-wider ${on ? 'bg-white/10' : 'text-zinc-400'}`} style={on ? { color: BLUE_LIGHT } : undefined}>
+                {item}
+              </span>
+            )
+          })}
+        </nav>
+        <span className="ml-auto rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-bold uppercase tracking-wider text-zinc-200">{de ? 'Konto' : 'Account'}</span>
+      </header>
+
+      {/* the clan modal */}
+      <main className="relative z-10 flex-1 overflow-y-auto px-3 py-5 sm:px-6">
+        <section className="mx-auto flex min-h-[28rem] max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-black/70 backdrop-blur-xl">
+          {!clan ? (
+            <>
+              <div className="px-6 pt-5">
+                <h1 className="text-2xl font-black uppercase tracking-widest text-white">Clans</h1>
+              </div>
+              <Tabs<View>
+                center
+                value={view}
+                onChange={(v) => go({ view: v, clan: null, tab: null })}
+                items={[
+                  ['mine', de ? 'Meine Clans' : 'My clans'],
+                  ['clan', de ? 'Clans suchen' : 'Find clans'],
+                  ['community', 'Community'],
+                ]}
+              />
+              <div className="space-y-4 p-4 sm:p-6">
+                {view !== 'mine' && (
+                  <>
+                    <p className="text-center text-xs text-zinc-400">
+                      {view === 'clan' ? (de ? `Clans haben höchstens ${CLAN_LIMIT} Mitglieder.` : `Clans have at most ${CLAN_LIMIT} members.`) : de ? 'Die großen Communities, zum Beispiel von YouTubern. Kein Mitglieder-Limit.' : 'The big communities, for example of YouTubers. No member limit.'}
+                    </p>
+                    <input
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder={view === 'clan' ? (de ? 'Nach Clankürzel suchen …' : 'Search by clan tag …') : de ? 'Community suchen …' : 'Search communities …'}
+                      className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2"
+                      style={{ ['--tw-ring-color' as string]: BLUE }}
+                    />
+                  </>
+                )}
+                {list.length === 0 && <p className="py-12 text-center text-sm text-zinc-500">{de ? 'Nichts gefunden.' : 'Nothing found.'}</p>}
+                <div className="space-y-3">
+                  {list.map((c) => {
+                    const cu = customs[c.tag]
+                    const isFull = c.kind === 'clan' && c.members >= CLAN_LIMIT
+                    return (
+                      <button
+                        key={c.tag}
+                        type="button"
+                        onClick={() => go({ clan: c.tag, tab: 'overview' })}
+                        className="group relative flex w-full items-center gap-4 overflow-hidden rounded-xl border border-white/10 bg-white/5 px-4 py-3.5 text-left transition-colors hover:border-sky-400/60 hover:bg-white/10"
+                      >
+                        {/* the banner as a soft background of the row */}
+                        <span className="pointer-events-none absolute inset-y-0 right-0 w-3/5 opacity-30" style={{ ...bannerStyle(c, cu), ...fade('to left') }} aria-hidden />
+                        <span className="relative">
+                          <Logo c={c} custom={cu} size={48} />
+                        </span>
+                        <span className="relative min-w-0 flex-1">
+                          <span className="flex items-center gap-2">
+                            <span className="truncate font-bold text-white">{c.name}</span>
+                            <TagChip c={c} custom={cu} />
+                          </span>
+                          <span className="mt-1 flex flex-wrap items-center gap-x-4 text-[11px] text-zinc-400">
+                            <span>
+                              {fmtNum(c.members)}
+                              {c.kind === 'clan' ? ` / ${CLAN_LIMIT}` : ''} {de ? 'Mitglieder' : 'members'}
+                            </span>
+                            <span className="text-emerald-400">{fmtNum(c.plutonium)} Plutonium</span>
+                            <span className="text-orange-400">{fmtNum(c.caps)} {de ? 'Deckel' : 'caps'}</span>
+                          </span>
+                        </span>
+                        <span className="relative flex shrink-0 items-center gap-2">
+                          {c.boosted && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
+                          {c.tag === MY_TAG && view === 'mine' ? <Pill tone="gray">Leader</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
+                          <span className="text-zinc-500 group-hover:text-white">›</span>
+                        </span>
+                      </button>
+                    )
+                  })}
                 </div>
               </div>
-              {clan.boosted && <Chip tone="blue">{de ? 'Geboostet' : 'Boosted'}</Chip>}
-              <button type="button" disabled className="w-full rounded-xl bg-sky-600 py-3 text-sm font-bold uppercase tracking-wide text-white opacity-70">
-                {full ? (de ? 'Clan ist voll (100 / 100)' : 'Clan is full (100 / 100)') : de ? 'Beitreten (Demo, nichts wird gespeichert)' : 'Join (demo, nothing is saved)'}
-              </button>
-
-              {/* leader tools: logo and banner */}
-              <div className="rounded-xl border border-white/10 bg-base-900/70 p-4">
-                <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-300">
-                  <input type="checkbox" checked={asLeader} onChange={(e) => setAsLeader(e.target.checked)} />
-                  {de ? 'Als Leader ansehen (Demo)' : 'View as leader (demo)'}
-                </label>
-                {asLeader && (
-                  <div className="mt-4 space-y-3">
-                    <p className="text-xs text-slate-400">{de ? 'Logo (quadratisch) und Banner (breit) hochladen. Das Banner liegt hinter dem Namen und hinter der Seite. Gespeichert wird nur in diesem Browser.' : 'Upload a logo (square) and a banner (wide). The banner sits behind the name and behind the page. It is only saved in this browser.'}</p>
-                    <div className="flex flex-wrap items-center gap-3">
-                      <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0], 'logo')} />
-                      <input ref={bannerInput} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0], 'banner')} />
-                      <button type="button" onClick={() => logoInput.current?.click()} className="btn-ghost text-sm">
-                        {de ? 'Logo wählen' : 'Choose logo'}
-                      </button>
-                      <button type="button" onClick={() => bannerInput.current?.click()} className="btn-ghost text-sm">
-                        {de ? 'Banner wählen' : 'Choose banner'}
-                      </button>
-                      {custom && (
-                        <button type="button" onClick={() => setCustom(clan.tag, null)} className="text-sm text-signal-red hover:underline">
-                          {de ? 'Zurücksetzen' : 'Reset'}
-                        </button>
-                      )}
-                    </div>
-                    {error && <p className="text-xs text-warn">{error}</p>}
+            </>
+          ) : (
+            <>
+              {/* detail header: back, logo, name, [TAG] on the banner */}
+              <div className="flex items-center gap-3 px-4 pb-3 pt-5 sm:px-6">
+                <button type="button" onClick={() => go({ clan: null, tab: null })} aria-label={de ? 'Zurück' : 'Back'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10">
+                  ←
+                </button>
+                <Logo c={clan} custom={custom} size={48} />
+                <div className="min-w-0 flex-1">
+                  <h1 className="truncate text-2xl font-black uppercase tracking-wide text-white">{clan.name}</h1>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
+                    <span className="text-emerald-400">{fmtNum(clan.plutonium)} <span className="font-normal text-zinc-400">Plutonium</span></span>
+                    <span className="text-orange-400">{fmtNum(clan.caps)} <span className="font-normal text-zinc-400">{de ? 'Flaschendeckel' : 'Caps'}</span></span>
+                    {clan.kind === 'community' && <Pill tone="blue">Community</Pill>}
                   </div>
+                </div>
+                <TagChip c={clan} custom={custom} big />
+              </div>
+
+              <Tabs
+                value={tab}
+                onChange={(v) => go({ tab: v })}
+                items={[
+                  ['overview', de ? 'Übersicht' : 'Overview'],
+                  ['members', de ? 'Mitglieder' : 'Members'],
+                  ['games', de ? 'Spielverlauf' : 'Match history'],
+                  ['donations', de ? 'Spenden' : 'Donations'],
+                ]}
+              />
+
+              <div className="space-y-4 p-4 sm:p-6">
+                {tab === 'overview' && (
+                  <>
+                    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
+                      <div className="space-y-4">
+                        <Card className="p-4 text-sm text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
+                        <div className="grid grid-cols-2 gap-4">
+                          <Card className="p-4 text-center">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">{de ? 'Mitglieder' : 'Members'}</p>
+                            <p className="mt-1 text-xl font-black text-white">
+                              {fmtNum(clan.members)}
+                              {limit != null && <span className="text-sm font-semibold text-zinc-400"> / {limit}</span>}
+                            </p>
+                            {limit == null && <p className="text-[10px] text-zinc-500">{de ? 'kein Limit' : 'no limit'}</p>}
+                          </Card>
+                          <Card className="p-4 text-center">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Status</p>
+                            <p className="mt-1 text-xl font-black text-white">{full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite only'}</p>
+                          </Card>
+                        </div>
+                      </div>
+                      <div className="rounded-xl border border-indigo-400/25 bg-indigo-950/40 p-4">
+                        <p className="text-xs font-bold uppercase tracking-wider text-zinc-200">Discord</p>
+                        <div className="mt-3 flex items-center gap-3">
+                          <Logo c={clan} custom={custom} size={40} />
+                          <p className="text-sm font-semibold text-white">[{clan.tag}] {clan.name}</p>
+                        </div>
+                        <button type="button" disabled className="mt-4 w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs font-bold uppercase tracking-wide text-white opacity-70">
+                          {de ? 'Discord öffnen' : 'Open Discord'}
+                        </button>
+                      </div>
+                    </div>
+                    {clan.boosted && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
+                    <button type="button" disabled className="w-full rounded-xl py-3 text-sm font-black uppercase tracking-wider text-white opacity-80" style={{ backgroundColor: BLUE }}>
+                      {clan.tag === MY_TAG ? (de ? 'Clan verlassen' : 'Leave clan') : full ? (de ? 'Clan ist voll (100 / 100)' : 'Clan is full (100 / 100)') : clan.open ? (de ? 'Clan beitreten' : 'Join clan') : de ? 'Beitritt anfragen' : 'Request to join'}
+                    </button>
+
+                    {/* leader tools: logo and banner (this is the new part) */}
+                    {isLeader && (
+                      <Card className="p-4">
+                        <p className="text-xs font-bold uppercase tracking-wider text-zinc-200">{de ? 'Clan-Aussehen (nur für Leader)' : 'Clan look (leaders only)'}</p>
+                        <p className="mt-2 text-xs text-zinc-400">
+                          {de ? 'Logo (quadratisch) und Banner (breit) hochladen. Das Banner liegt hinter dem Kürzel und dem Namen und, ausgeblendet, hinter der ganzen Seite. Gespeichert wird nur in diesem Browser.' : 'Upload a logo (square) and a banner (wide). The banner sits behind the tag and the name and, faded out, behind the whole page. It is only saved in this browser.'}
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-center gap-3">
+                          <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0], 'logo')} />
+                          <input ref={bannerInput} type="file" accept="image/*" hidden onChange={(e) => void pick(e.target.files?.[0], 'banner')} />
+                          <button type="button" onClick={() => logoInput.current?.click()} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
+                            {de ? 'Logo wählen' : 'Choose logo'}
+                          </button>
+                          <button type="button" onClick={() => bannerInput.current?.click()} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
+                            {de ? 'Banner wählen' : 'Choose banner'}
+                          </button>
+                          {custom && (
+                            <button type="button" onClick={() => setCustom(clan.tag, null)} className="text-xs font-bold uppercase tracking-wider text-red-400 hover:underline">
+                              {de ? 'Zurücksetzen' : 'Reset'}
+                            </button>
+                          )}
+                        </div>
+                        {error && <p className="mt-2 text-xs text-amber-400">{error}</p>}
+                      </Card>
+                    )}
+                  </>
+                )}
+
+                {tab === 'members' && (
+                  <Card className="divide-y divide-white/10 overflow-hidden">
+                    {clan.roster.map((m) => (
+                      <div key={m.name} className="flex items-center gap-3 px-4 py-3 text-sm">
+                        <span className="flex-1 font-semibold text-white">{m.name}</span>
+                        <Pill tone={m.role === 'leader' ? 'blue' : m.role === 'officer' ? 'green' : 'gray'}>{m.role === 'leader' ? 'Leader' : m.role === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'}</Pill>
+                        <span className="w-24 text-right tabular-nums text-zinc-400">{fmtNum(m.wins)} {de ? 'Siege' : 'wins'}</span>
+                      </div>
+                    ))}
+                    <p className="px-4 py-3 text-center text-xs text-zinc-500">{de ? `Beispiel-Mitglieder, in Wirklichkeit ${fmtNum(clan.members)}${limit != null ? ` von ${limit}` : ''}.` : `Sample members, in reality ${fmtNum(clan.members)}${limit != null ? ` of ${limit}` : ''}.`}</p>
+                  </Card>
+                )}
+
+                {tab === 'games' && (
+                  <Card className="divide-y divide-white/10 overflow-hidden text-sm">
+                    {[['Australia', 'Free for All', true], ['World', 'Team (2 teams)', true], ['Europe', 'Free for All', false], ['Iceland', 'Team (Trios)', true]].map(([map, mode, won], i) => (
+                      <div key={i} className="flex items-center gap-3 px-4 py-3">
+                        <span className="flex-1 text-white">{map as string}</span>
+                        <span className="text-zinc-400">{mode as string}</span>
+                        <Pill tone={won ? 'green' : 'red'}>{won ? (de ? 'Sieg' : 'Win') : de ? 'Niederlage' : 'Loss'}</Pill>
+                      </div>
+                    ))}
+                  </Card>
+                )}
+
+                {tab === 'donations' && (
+                  <Card className="p-5 text-sm text-zinc-300">
+                    <p>
+                      {de ? 'Gespendet an den Clan: ' : 'Donated to the clan: '}
+                      <span className="font-bold text-orange-400">{fmtNum(clan.caps)}</span> {de ? 'Flaschendeckel' : 'caps'}
+                    </p>
+                    <p className="mt-2 text-xs text-zinc-500">{de ? 'Beispieldaten.' : 'Sample data.'}</p>
+                  </Card>
                 )}
               </div>
-            </div>
+            </>
           )}
-
-          {tab === 'members' && (
-            <ul className="divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-base-900/70">
-              {clan.roster.map((m) => (
-                <li key={m.name} className="flex items-center gap-3 px-4 py-3 text-sm">
-                  <span className="flex-1 font-semibold text-white">{m.name}</span>
-                  <Chip tone={m.role === 'leader' ? 'blue' : m.role === 'officer' ? 'green' : 'blue'}>{m.role === 'leader' ? 'Leader' : m.role === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'}</Chip>
-                  <span className="w-20 text-right tabular-nums text-slate-400">{fmtNum(m.wins)} {de ? 'Siege' : 'wins'}</span>
-                </li>
-              ))}
-              <li className="px-4 py-3 text-center text-xs text-slate-500">{de ? `Beispiel-Mitglieder, in Wirklichkeit ${fmtNum(clan.members)}.` : `Sample members, in reality ${fmtNum(clan.members)}.`}</li>
-            </ul>
-          )}
-
-          {tab === 'games' && (
-            <ul className="divide-y divide-white/10 overflow-hidden rounded-xl border border-white/10 bg-base-900/70 text-sm">
-              {[['Australia', 'Free for All', true], ['World', 'Team (2 teams)', true], ['Europe', 'Free for All', false], ['Iceland', 'Team (Trios)', true]].map(([map, mode, won], i) => (
-                <li key={i} className="flex items-center gap-3 px-4 py-3">
-                  <span className="flex-1 text-white">{map as string}</span>
-                  <span className="text-slate-400">{mode as string}</span>
-                  <Chip tone={won ? 'green' : 'red'}>{won ? (de ? 'Sieg' : 'Win') : de ? 'Niederlage' : 'Loss'}</Chip>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          {tab === 'donations' && (
-            <div className="rounded-xl border border-white/10 bg-base-900/70 p-5 text-sm text-slate-300">
-              <p>
-                {de ? 'Gespendet an den Clan: ' : 'Donated to the clan: '}
-                <span className="font-bold text-orange-400">{fmtNum(clan.caps)}</span> {de ? 'Flaschendeckel' : 'caps'}
-              </p>
-              <p className="mt-2 text-xs text-slate-500">{de ? 'Beispieldaten.' : 'Sample data.'}</p>
-            </div>
-          )}
-        </div>
-      </div>
-    )
-  }
-
-  // ── list ──
-  return (
-    <div className="mx-auto max-w-4xl space-y-4">
-      <div className="flex items-center gap-3">
-        <Link to="/development" aria-label={de ? 'Zurück' : 'Back'} className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-base-900/70 text-slate-200 hover:bg-base-800">
-          ←
-        </Link>
-        <h1 className="font-display text-2xl font-bold uppercase tracking-widest text-white">{de ? 'Clans' : 'Clans'}</h1>
-        <span className="ml-auto rounded-full border border-gold/50 bg-gold/10 px-3 py-0.5 text-[10px] font-bold uppercase tracking-wide text-gold-light">{de ? 'Prototyp · Beispieldaten' : 'Prototype · sample data'}</span>
-      </div>
-
-      <div className="flex justify-center gap-1 border-b border-white/10">
-        <button type="button" onClick={() => go({ view: 'clan' })} className={tabCls(kind === 'clan')}>
-          Clan
-        </button>
-        <button type="button" onClick={() => go({ view: 'community' })} className={tabCls(kind === 'community')}>
-          Community
-        </button>
-      </div>
-
-      <p className="text-center text-xs text-slate-400">
-        {kind === 'clan' ? (de ? `Clans haben höchstens ${CLAN_LIMIT} Mitglieder.` : `Clans have at most ${CLAN_LIMIT} members.`) : de ? 'Die großen Communities, zum Beispiel von YouTubern. Kein Mitglieder-Limit.' : 'The big communities, for example of YouTubers. No member limit.'}
-      </p>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={de ? 'Suche nach Clankürzel …' : 'Search by clan tag …'} className="min-w-0 flex-1 rounded-xl border border-white/10 bg-base-900/70 px-4 py-2.5 text-sm text-white placeholder:text-slate-500" />
-        <select value={sort} onChange={(e) => setSort(e.target.value as typeof sort)} className="rounded-xl border border-white/10 bg-base-900/70 px-3 py-2.5 text-sm text-white" aria-label={de ? 'Sortieren nach' : 'Sort by'}>
-          <option value="members">{de ? 'Mitglieder' : 'Members'}</option>
-          <option value="caps">{de ? 'Flaschendeckel' : 'Caps'}</option>
-          <option value="name">{de ? 'Name' : 'Name'}</option>
-        </select>
-        <select value={filter} onChange={(e) => setFilter(e.target.value as typeof filter)} className="rounded-xl border border-white/10 bg-base-900/70 px-3 py-2.5 text-sm text-white" aria-label="Status">
-          <option value="all">{de ? 'Alle' : 'All'}</option>
-          <option value="open">{de ? 'Offen' : 'Open'}</option>
-          <option value="invite">{de ? 'Nur auf Einladung' : 'Invite only'}</option>
-        </select>
-      </div>
-
-      <div className="space-y-3">
-        {list.length === 0 && <p className="panel px-5 py-10 text-center text-sm text-slate-500">{de ? 'Nichts gefunden.' : 'Nothing found.'}</p>}
-        {list.map((c) => {
-          const custom = customs[c.tag]
-          const full = c.kind === 'clan' && c.members >= CLAN_LIMIT
-          return (
-            <button key={c.tag} type="button" onClick={() => go({ clan: c.tag, tab: 'overview' })} className="group relative flex w-full items-center gap-4 overflow-hidden rounded-xl border border-white/10 bg-base-900/70 px-4 py-3.5 text-left transition-colors hover:border-sky-500/50">
-              {/* the banner as a soft background of the row */}
-              <span className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-30" style={{ ...bannerStyle(c, custom), maskImage: 'linear-gradient(to left, black, transparent)', WebkitMaskImage: 'linear-gradient(to left, black, transparent)' }} aria-hidden />
-              <Logo c={c} custom={custom} size={40} />
-              <span className="relative min-w-0 flex-1">
-                <span className="flex items-center gap-2">
-                  <span className="truncate font-bold text-white">{c.name}</span>
-                  <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold text-white" style={bannerStyle(c, custom)}>
-                    <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]">[{c.tag}]</span>
-                  </span>
-                </span>
-                <span className="mt-0.5 flex flex-wrap items-center gap-x-3 text-[11px] text-slate-400">
-                  <span>
-                    {fmtNum(c.members)}
-                    {c.kind === 'clan' ? ` / ${CLAN_LIMIT}` : ''} {de ? 'Mitglieder' : 'members'}
-                  </span>
-                  <span className="text-emerald-400">{fmtNum(c.plutonium)}</span>
-                  <span className="text-orange-400">{fmtNum(c.caps)}</span>
-                </span>
-              </span>
-              <span className="relative flex shrink-0 items-center gap-2">
-                {c.boosted && <Chip tone="blue">{de ? 'Geboostet' : 'Boosted'}</Chip>}
-                {full ? <Chip tone="red">{de ? 'Voll' : 'Full'}</Chip> : c.open ? <Chip tone="green">{de ? 'Offen' : 'Open'}</Chip> : <Chip tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Chip>}
-                <span className="text-slate-500 group-hover:text-white">›</span>
-              </span>
-            </button>
-          )
-        })}
-      </div>
+        </section>
+      </main>
     </div>
   )
 }

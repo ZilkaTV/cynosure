@@ -788,7 +788,7 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
           </div>
         </Card>
 
-        {isLeader && isClan && (
+        {isLeader && (
           <Card className="space-y-3 p-5">
             <div className="flex items-center justify-between">
               <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
@@ -1302,7 +1302,7 @@ export default function DevClans() {
                 onChange={(v) => (v === 'mine' && section === 'clan' && member.clan ? go({ view: 'mine', clan: member.clan.tag, tab: 'overview' }) : go({ view: v === 'browse' ? null : v, clan: null, tab: null }))}
                 items={[
                   ...(section === 'clan' ? ([['map', de ? 'Karte (Alpha)' : 'Map (alpha)']] as [View, string][]) : []),
-                  ['mine', section === 'clan' ? (de ? 'Meine Clans' : 'My clans') : de ? 'Meine Communities' : 'My communities'],
+                  ['mine', section === 'clan' ? (de ? 'Mein Clan' : 'My clan') : de ? 'Meine Communities' : 'My communities'],
                   ['browse', de ? 'Durchsuchen' : 'Browse'],
                 ]}
               />
@@ -1376,12 +1376,10 @@ export default function DevClans() {
                               {fmtNum(c.caps)}
                             </span>
                             <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>
-                            {c.kind === 'clan' && (
-                              <span className="text-amber-300/90">
-                                {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
-                                {taxLabel(taxOf(c), de)}
-                              </span>
-                            )}
+                            <span className="text-amber-300/90">
+                              {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
+                              {taxLabel(taxOf(c), de)}
+                            </span>
                           </span>
                         </span>
                         <span className="relative flex shrink-0 items-center gap-2">
@@ -1457,7 +1455,7 @@ export default function DevClans() {
                     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_360px]">
                       <div className="space-y-5">
                         <Card className="p-5 text-[15px] text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
-                        <div className={`grid gap-5 ${clan.kind === 'clan' ? 'grid-cols-4' : 'grid-cols-3'}`}>
+                        <div className="grid grid-cols-4 gap-5">
                           <Card className="p-5 text-center">
                             <Label>{clan.kind === 'community' ? 'Followers' : de ? 'Mitglieder' : 'Members'}</Label>
                             <p className="mt-2 text-xl font-bold text-white">
@@ -1473,12 +1471,10 @@ export default function DevClans() {
                             <Label>Elo</Label>
                             <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
                           </Card>
-                          {clan.kind === 'clan' && (
-                            <Card className="p-5 text-center">
-                              <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
-                              <p className="mt-2 text-xl font-bold text-amber-300">{taxLabel(taxOf(clan), de)}</p>
-                            </Card>
-                          )}
+                          <Card className="p-5 text-center">
+                            <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
+                            <p className="mt-2 text-xl font-bold text-amber-300">{taxLabel(taxOf(clan), de)}</p>
+                          </Card>
                         </div>
                         {clan.kind === 'clan' && rulesOf(clan).length > 0 && (
                           <Card className="space-y-3 p-5">

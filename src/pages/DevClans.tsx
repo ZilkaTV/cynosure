@@ -524,8 +524,9 @@ function PlayerName({ name, verified, id }: { name: string; verified: boolean; i
 }
 
 export default function DevClans() {
-  const { language } = useLanguage()
+  const { language, setLanguage } = useLanguage()
   const de = language === 'de'
+  const [copied, setCopied] = useState(false)
   const [params, setParams] = useSearchParams()
   const [customs, setCustoms] = useState<Customs>({})
   const [query, setQuery] = useState('')
@@ -586,6 +587,20 @@ export default function DevClans() {
       /* the demo just forgets */
     }
   }, [member])
+
+  // a public link to share, but not something for search engines
+  useEffect(() => {
+    const meta = document.createElement('meta')
+    meta.name = 'robots'
+    meta.content = 'noindex'
+    document.head.appendChild(meta)
+    const title = document.title
+    document.title = 'Clans & Community - OpenFront prototype'
+    return () => {
+      meta.remove()
+      document.title = title
+    }
+  }, [])
 
   // the page covers the window: no scrolling of the site behind it
   useEffect(() => {
@@ -704,6 +719,21 @@ export default function DevClans() {
           ← {de ? 'Zurück zu Cynosure' : 'Back to Cynosure'}
         </Link>
         <span className="flex-1 text-center">{de ? 'Prototyp für OpenFront: Clan- & Community-System · Beispieldaten, nichts wird an OpenFront gesendet' : 'Prototype for OpenFront: clan & community system · sample data, nothing is sent to OpenFront'}</span>
+        <button
+          type="button"
+          onClick={() => {
+            void navigator.clipboard?.writeText(`${window.location.origin}/development/clans`).then(() => {
+              setCopied(true)
+              setTimeout(() => setCopied(false), 2000)
+            })
+          }}
+          className="rounded px-2 py-0.5 hover:bg-black/10"
+        >
+          {copied ? (de ? 'Link kopiert ✓' : 'Link copied ✓') : de ? 'Link kopieren' : 'Copy link'}
+        </button>
+        <button type="button" onClick={() => setLanguage(de ? 'en' : 'de')} className="rounded px-2 py-0.5 hover:bg-black/10" aria-label="Language">
+          {de ? 'EN' : 'DE'}
+        </button>
         <button
           type="button"
           onClick={() => {

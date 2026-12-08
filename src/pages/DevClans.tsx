@@ -168,11 +168,9 @@ function Logo({ c, custom, size }: { c: DemoClan; custom?: Custom; size: number 
 }
 
 /** [TAG] chip of the clan page; the banner sits behind it. */
-function TagChip({ c, custom }: { c: DemoClan; custom?: Custom }) {
+function TagChip({ c }: { c: DemoClan }) {
   return (
-    <span className="shrink-0 rounded-full border border-white/20 px-3.5 py-1.5 text-sm font-bold tracking-wide text-white" style={bannerStyle(c, custom)}>
-      <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">[{c.tag}]</span>
-    </span>
+    <span className="shrink-0 rounded-full border border-white/20 bg-black/30 px-3.5 py-1.5 text-sm font-bold tracking-wide text-white">[{c.tag}]</span>
   )
 }
 
@@ -913,7 +911,7 @@ export default function DevClans() {
                           <Logo c={c} custom={cu} size={54} />
                         </span>
                         <span className="relative">
-                          <TagChip c={c} custom={cu} />
+                          <TagChip c={c} />
                         </span>
                         <span className="relative min-w-0 flex-1">
                           <span className="block truncate text-lg font-semibold text-white">{c.name}</span>
@@ -962,7 +960,7 @@ export default function DevClans() {
                     {fmtNum(clan.caps)}
                   </span>
                 </span>
-                <TagChip c={clan} custom={custom} />
+                <TagChip c={clan} />
               </div>
 
               <Tabs

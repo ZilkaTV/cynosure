@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CLAN_LIMIT, CREATE_COST, DEMO_CLANS, LOOK_COST, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
+import { CLAN_LIMIT, CREATE_COST, DEMO_CLANS, LOOK_COST, NO_TAX, TAX_MAX, type CapTax, type TaxPeriod, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 import { hasForbiddenWord } from '../lib/clanNameFilter'
 
@@ -48,7 +48,7 @@ function readWallet(): number {
 }
 /** What a leader changed on a clan in the demo: bought member slots and the Plutonium spent / donated. */
 type ClanState = Record<string, ClanPatch>
-type ClanPatch = { slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
+type ClanPatch = { tax?: CapTax; slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
 function readState(): ClanState {
   try {
     const v = JSON.parse(localStorage.getItem(STATE_STORE) ?? '{}')
@@ -128,6 +128,8 @@ function drawAdjusted(ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: n
 }
 
 const fmtNum = (n: number) => n.toLocaleString('en-US')
+const PERIOD_LABEL: Record<TaxPeriod, { de: string; en: string }> = { day: { de: 'pro Tag', en: 'per day' }, week: { de: 'pro Woche', en: 'per week' }, month: { de: 'pro Monat', en: 'per month' } }
+const taxLabel = (t: CapTax, de: boolean) => (t.percent === 0 ? (de ? 'Keine Steuer' : 'No tax') : `${t.percent}% ${PERIOD_LABEL[t.period][de ? 'de' : 'en']}`)
 const hash = (s: string) => [...s].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7)
 const gradient = (hue: number): CSSProperties => ({ backgroundImage: `linear-gradient(120deg, hsl(${hue} 55% 22%), hsl(${(hue + 40) % 360} 60% 32%) 55%, hsl(${(hue + 80) % 360} 50% 18%))` })
 const bannerStyle = (c: DemoClan, custom?: Custom): CSSProperties => (custom?.banner ?? c.banner ? { backgroundImage: `url("${custom?.banner ?? c.banner}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : gradient(c.hue))
@@ -393,6 +395,7 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
       kind: 'clan',
       members: 1,
       slots: SLOT_START,
+      tax: NO_TAX,
       open,
       boosted: false,
       plutonium: 0,
@@ -471,12 +474,14 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
 }
 
 /** "Manage": member slots (clans), logo and banner (unlocked once for 100 Plutonium each), channel links (communities). */
-function ManageDialog({ de, clan, slots, plutonium, isLeader, logoUnlocked, bannerUnlocked, hasCustom, channels, error, onClose, onUpgrade, onUnlock, onPick, onResetLook, onSaveChannels }: {
+function ManageDialog({ de, clan, slots, plutonium, isLeader, tax, onTax, logoUnlocked, bannerUnlocked, hasCustom, channels, error, onClose, onUpgrade, onUnlock, onPick, onResetLook, onSaveChannels }: {
   de: boolean
   clan: DemoClan
   slots: number | null
   plutonium: number
   isLeader: boolean
+  tax: CapTax
+  onTax: (t: CapTax) => void
   logoUnlocked: boolean
   bannerUnlocked: boolean
   hasCustom: boolean
@@ -548,6 +553,25 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, logoUnlocked, bann
             </p>
           </div>
         </Card>
+
+        {isLeader && isClan && (
+          <Card className="space-y-3 p-5">
+            <div className="flex items-center justify-between">
+              <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
+              <span className="text-lg font-bold text-amber-300">{tax.percent}%</span>
+            </div>
+            <input type="range" min={0} max={TAX_MAX} step={1} value={tax.percent} onChange={(e) => onTax({ ...tax, percent: Number(e.target.value) })} className="w-full" aria-label={de ? 'Cap-Steuer in Prozent' : 'Cap tax in percent'} />
+            <Segmented<TaxPeriod>
+              value={tax.period}
+              onChange={(period) => onTax({ ...tax, period })}
+              items={[
+                ['day', de ? 'Pro Tag' : 'Per day'],
+                ['week', de ? 'Pro Woche' : 'Per week'],
+                ['month', de ? 'Pro Monat' : 'Per month'],
+              ]}
+            />
+          </Card>
+        )}
 
         {isLeader && (
           <Card className="space-y-4 p-5">
@@ -785,6 +809,7 @@ export default function DevClans() {
     kind === 'community' ? (r === 'leader' ? (de ? 'Inhaber' : 'Owner') : r === 'officer' ? 'Moderator' : 'Follower') : r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'
   /** Member slots of a clan (communities have none) and the current Plutonium balance (sample value + what was donated / spent in the demo). */
   const slotsOf = (c: DemoClan) => (c.kind === 'clan' ? clanState[c.tag]?.slots ?? c.slots ?? CLAN_LIMIT : null)
+  const taxOf = (c: DemoClan): CapTax => clanState[c.tag]?.tax ?? c.tax ?? NO_TAX
   const channelsOf = (c: DemoClan) => clanState[c.tag]?.channels ?? c.channels
   const plutoniumOf = (c: DemoClan) => c.plutonium + (clanState[c.tag]?.plutonium ?? 0)
   const patchState = (t: string, f: (cur: ClanPatch) => ClanPatch) => setClanState((p) => ({ ...p, [t]: f(p[t] ?? {}) }))
@@ -1042,6 +1067,12 @@ export default function DevClans() {
                               <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
+                            {c.kind === 'clan' && (
+                              <span className="text-amber-300/90">
+                                {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
+                                {taxLabel(taxOf(c), de)}
+                              </span>
+                            )}
                           </span>
                         </span>
                         <span className="relative flex shrink-0 items-center gap-2">
@@ -1117,7 +1148,7 @@ export default function DevClans() {
                     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_360px]">
                       <div className="space-y-5">
                         <Card className="p-5 text-[15px] text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
-                        <div className="grid grid-cols-2 gap-5">
+                        <div className={`grid gap-5 ${clan.kind === 'clan' ? 'grid-cols-3' : 'grid-cols-2'}`}>
                           <Card className="p-5 text-center">
                             <Label>{clan.kind === 'community' ? 'Followers' : de ? 'Mitglieder' : 'Members'}</Label>
                             <p className="mt-2 text-xl font-bold text-white">
@@ -1129,6 +1160,12 @@ export default function DevClans() {
                             <Label>Status</Label>
                             <p className="mt-2 text-xl font-bold text-white">{clan.kind === 'community' ? (myRole === 'leader' ? roleLabel(myRole, clan.kind) : myRole ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following') : full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
                           </Card>
+                          {clan.kind === 'clan' && (
+                            <Card className="p-5 text-center">
+                              <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
+                              <p className="mt-2 text-xl font-bold text-amber-300">{taxLabel(taxOf(clan), de)}</p>
+                            </Card>
+                          )}
                         </div>
                       </div>
                       {/* Discord card: the banner is the splash picture */}
@@ -1474,6 +1511,8 @@ export default function DevClans() {
           slots={slotsOf(clan)}
           plutonium={plutoniumOf(clan)}
           isLeader={isLeader}
+          tax={taxOf(clan)}
+          onTax={(t) => patchState(clan.tag, (cur) => ({ ...cur, tax: t }))}
           logoUnlocked={!!clanState[clan.tag]?.logoUnlocked}
           bannerUnlocked={!!clanState[clan.tag]?.bannerUnlocked}
           hasCustom={!!custom}

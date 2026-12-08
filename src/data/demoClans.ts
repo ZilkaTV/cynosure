@@ -34,6 +34,8 @@ export interface DemoClan {
   channels?: { youtube: string; twitch?: string }
   /** Member slots of a clan: starts at 10, the leader buys +10 for 100 Plutonium up to 100. */
   slots?: number
+  /** Cap tax of a clan (none set = 0%). */
+  tax?: CapTax
   discord?: string
   roster: DemoMember[]
 }
@@ -44,6 +46,14 @@ export const SLOT_STEP = 10
 export const UPGRADE_COST = 100
 /** Logo and banner are unlocked once each, for 100 Plutonium from the clan / community balance. */
 export const LOOK_COST = 100
+/** The leader sets a cap tax between 0 and 10 percent, collected per day, week or month. */
+export const TAX_MAX = 10
+export type TaxPeriod = 'day' | 'week' | 'month'
+export interface CapTax {
+  percent: number
+  period: TaxPeriod
+}
+export const NO_TAX: CapTax = { percent: 0, period: 'week' }
 /** Creating a clan costs the player 500 Plutonium. */
 export const CREATE_COST = 500
 
@@ -229,6 +239,7 @@ export const DEMO_CLANS: DemoClan[] = [
     description: { de: 'Cynosure [CYN]: der deutschsprachige OpenFront-Clan mit eigener Seite, Events und Statistiken.', en: 'Cynosure [CYN]: the OpenFront clan with its own site, events and statistics.' },
     hue: 215,
     slots: 50,
+    tax: { percent: 2, period: 'week' },
     logo: '/logo.png',
     discord: 'https://discord.gg/',
     roster: roster('Zilka', [['Calos', 700], ['Chuma', 650], ['Icey', 610], ['Sonnet', 560], ['Kris', 410], ['Feed', 330]]),
@@ -245,6 +256,7 @@ export const DEMO_CLANS: DemoClan[] = [
     description: { de: 'Fast voll: nur noch 3 Plätze frei.', en: 'Almost full: only 3 spots left.' },
     hue: 190,
     slots: 100,
+    tax: { percent: 5, period: 'day' },
     roster: roster('Vanguard Lead', [['Officer A', 480], ['Officer B', 450], ['Member A', 200], ['Member B', 180]]),
   },
   {
@@ -259,6 +271,7 @@ export const DEMO_CLANS: DemoClan[] = [
     description: { de: 'Ein lockerer Clan für alle Modi.', en: 'A relaxed clan for every mode.' },
     hue: 335,
     slots: 70,
+    tax: { percent: 0, period: 'week' },
     roster: roster('KLPD Lead', [['Officer A', 420], ['Officer B', 400], ['Member A', 190], ['Member B', 170]]),
   },
   {
@@ -273,6 +286,7 @@ export const DEMO_CLANS: DemoClan[] = [
     description: { de: 'Wir senden voll. Open für alle, die Spaß haben wollen.', en: 'We full send. Open to everybody who wants to have fun.' },
     hue: 100,
     slots: 90,
+    tax: { percent: 10, period: 'month' },
     roster: roster('Full Sender', [['Officer A', 440], ['Officer B', 410], ['Member A', 210], ['Member B', 190]]),
   },
   {
@@ -309,6 +323,7 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 17,
     slots: 20,
+    tax: { percent: 4, period: 'week' },
     open: true,
     boosted: true,
     plutonium: 150,
@@ -323,6 +338,7 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 30,
     slots: 30,
+    tax: { percent: 3, period: 'week' },
     open: false,
     boosted: false,
     plutonium: 310,
@@ -337,6 +353,7 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 34,
     slots: 40,
+    tax: { percent: 1, period: 'month' },
     open: true,
     boosted: true,
     plutonium: 420,
@@ -351,6 +368,7 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 22,
     slots: 40,
+    tax: { percent: 7, period: 'month' },
     open: false,
     boosted: false,
     plutonium: 210,
@@ -365,6 +383,7 @@ export const DEMO_CLANS: DemoClan[] = [
     kind: 'clan',
     members: 55,
     slots: 60,
+    tax: { percent: 6, period: 'day' },
     open: false,
     boosted: false,
     plutonium: 380,

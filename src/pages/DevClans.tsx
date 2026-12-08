@@ -47,7 +47,34 @@ function readMembership(): Membership {
   return DEFAULT_MEMBERSHIP
 }
 
-function readCustoms(): Customs {
+// Logos and banners are pictures: they go to IndexedDB (localStorage is only ~5 MB for the whole site and ran full).
+function openDb(): Promise<IDBDatabase> {
+  return new Promise((ok, bad) => {
+    const req = indexedDB.open('cyn-demo-clans', 1)
+    req.onupgradeneeded = () => req.result.createObjectStore('kv')
+    req.onsuccess = () => ok(req.result)
+    req.onerror = () => bad(req.error)
+  })
+}
+async function dbGet<T>(key: string): Promise<T | undefined> {
+  const db = await openDb()
+  return new Promise((ok, bad) => {
+    const r = db.transaction('kv').objectStore('kv').get(key)
+    r.onsuccess = () => ok(r.result as T | undefined)
+    r.onerror = () => bad(r.error)
+  })
+}
+async function dbSet(key: string, value: unknown): Promise<void> {
+  const db = await openDb()
+  return new Promise((ok, bad) => {
+    const tx = db.transaction('kv', 'readwrite')
+    tx.objectStore('kv').put(value, key)
+    tx.oncomplete = () => ok()
+    tx.onerror = () => bad(tx.error)
+  })
+}
+/** Pictures saved by an earlier version of the prototype lived in localStorage. */
+function legacyCustoms(): Customs {
   try {
     return JSON.parse(localStorage.getItem(STORE) ?? '{}') as Customs
   } catch {
@@ -328,12 +355,14 @@ export default function DevClans() {
   const { language } = useLanguage()
   const de = language === 'de'
   const [params, setParams] = useSearchParams()
-  const [customs, setCustoms] = useState<Customs>(readCustoms)
+  const [customs, setCustoms] = useState<Customs>({})
   const [query, setQuery] = useState('')
   const [member, setMember] = useState<Membership>(readMembership)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<DemoClan[]>(readCreated)
   const [creating, setCreating] = useState(false)
+  const [customsLoaded, setCustomsLoaded] = useState(false)
+  const [notice, setNotice] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
   const logoInput = useRef<HTMLInputElement>(null)
   const bannerInput = useRef<HTMLInputElement>(null)
@@ -347,12 +376,24 @@ export default function DevClans() {
   const clan = tag ? allClans.find((c) => c.tag === tag) : undefined
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORE, JSON.stringify(customs))
-    } catch {
-      setError(de ? 'Der Speicher des Browsers ist voll.' : 'The browser storage is full.')
+    let alive = true
+    dbGet<Customs>('customs')
+      .then((c) => alive && setCustoms(c ?? legacyCustoms()))
+      .catch(() => alive && setCustoms(legacyCustoms()))
+      .finally(() => alive && setCustomsLoaded(true))
+    return () => {
+      alive = false
     }
-  }, [customs, de])
+  }, [])
+  useEffect(() => {
+    if (!customsLoaded) return
+    try {
+      localStorage.removeItem(STORE)
+    } catch {
+      /* nothing to clean */
+    }
+    dbSet('customs', customs).catch(() => setError(de ? 'Das Bild konnte nicht gespeichert werden (Speicher des Browsers voll).' : 'The picture could not be saved (browser storage full).'))
+  }, [customs, customsLoaded, de])
   useEffect(() => {
     try {
       localStorage.setItem(CREATED_STORE, JSON.stringify(created))
@@ -399,7 +440,10 @@ export default function DevClans() {
   }, [allClans, section, view, query, member])
 
   const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.communities.includes(c.tag) ? 'member' : null)
-  const roleLabel = (r: Role) => (r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member')
+  /** Clans have members; communities have followers (and an owner and moderators). */
+  const roleLabel = (r: Role, kind: ClanKind) =>
+    kind === 'community' ? (r === 'leader' ? (de ? 'Inhaber' : 'Owner') : r === 'officer' ? 'Moderator' : 'Follower') : r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'
+  const countWord = (kind: ClanKind) => (kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'members')
 
   /** Joining. A player can be in ONE clan only; communities can be joined without limit. */
   const join = (c: DemoClan) => {
@@ -444,8 +488,6 @@ export default function DevClans() {
     <div className="fixed inset-0 z-[200] flex flex-col overflow-hidden bg-[#0a0f1a] font-sans text-zinc-100" lang={language}>
       {/* OpenFront's page background */}
       <div className="pointer-events-none absolute inset-0 opacity-30" style={{ backgroundImage: `url(${BG_IMAGE})`, backgroundSize: 'cover', backgroundPosition: 'center' }} aria-hidden />
-      {/* the banner of the opened clan behind the whole page, fading out downwards */}
-      {clan && <div className="pointer-events-none absolute inset-x-0 top-0 h-[30rem] opacity-60" style={{ ...bannerStyle(clan, custom), backgroundSize: '100% 100%', ...fade('to bottom') }} aria-hidden />}
 
       {/* strip of the prototype: the only thing that is not OpenFront */}
       <div className="relative z-10 flex items-center gap-3 bg-amber-500/90 px-4 py-1 text-[11px] font-semibold text-black">
@@ -523,16 +565,9 @@ export default function DevClans() {
                 <h1 className="text-3xl font-black uppercase tracking-[0.2em] text-white">{section === 'community' ? 'Community' : 'Clans'}</h1>
                 {section === 'clan' && (
                   <div className="ml-auto flex flex-col items-end gap-1">
-                    <button
-                      type="button"
-                      disabled={member.clan != null}
-                      onClick={() => setCreating(true)}
-                      className="rounded-lg px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-                      style={{ backgroundColor: BLUE }}
-                    >
+                    <button type="button" onClick={() => (member.clan ? setNotice(true) : setCreating(true))} className="rounded-lg px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90" style={{ backgroundColor: BLUE }}>
                       {de ? 'Clan erstellen' : 'Create a clan'}
                     </button>
-                    {member.clan && <span className="text-[11px] text-zinc-500">{de ? 'Du bist schon in einem Clan.' : 'You are already in a clan.'}</span>}
                   </div>
                 )}
               </div>
@@ -551,7 +586,7 @@ export default function DevClans() {
                 {view === 'browse' && (
                   <>
                     <p className="text-center text-xs text-zinc-400">
-                      {section === 'clan' ? (de ? `Clans haben höchstens ${CLAN_LIMIT} Mitglieder. Du kannst nur in einem Clan sein.` : `Clans have at most ${CLAN_LIMIT} members. You can only be in one clan.`) : de ? 'Die großen Communities, zum Beispiel von YouTubern. Kein Mitglieder-Limit.' : 'The big communities, for example of YouTubers. No member limit.'}
+                      {section === 'clan' ? (de ? `Clans haben höchstens ${CLAN_LIMIT} Mitglieder. Du kannst nur in einem Clan sein.` : `Clans have at most ${CLAN_LIMIT} members. You can only be in one clan.`) : de ? 'Die großen Communities, zum Beispiel von YouTubern. Kein Follower-Limit.' : 'The big communities, for example of YouTubers. No follower limit.'}
                     </p>
                     <input
                       value={query}
@@ -591,7 +626,7 @@ export default function DevClans() {
                           <span className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-zinc-400">
                             <span>
                               {fmtNum(c.members)}
-                              {c.kind === 'clan' ? ` / ${CLAN_LIMIT}` : ''} {de ? 'Mitglieder' : 'members'}
+                              {c.kind === 'clan' ? ` / ${CLAN_LIMIT}` : ''} {countWord(c.kind)}
                             </span>
                             <span className="flex items-center gap-1 text-emerald-400">
                               <Atom />
@@ -605,7 +640,7 @@ export default function DevClans() {
                         </span>
                         <span className="relative flex shrink-0 items-center gap-2">
                           {c.boosted && !roleOf(c) && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
-                          {roleOf(c) ? <Pill tone={roleOf(c) === 'leader' ? 'gold' : 'blue'}>{roleLabel(roleOf(c)!)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
+                          {roleOf(c) ? <Pill tone={roleOf(c) === 'leader' ? 'gold' : 'blue'}>{roleLabel(roleOf(c)!, c.kind)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
                           <span className="text-xl text-zinc-400 group-hover:text-white">›</span>
                         </span>
                       </button>
@@ -640,7 +675,7 @@ export default function DevClans() {
                 onChange={(v) => go({ tab: v })}
                 items={[
                   ['overview', de ? 'Übersicht' : 'Overview'],
-                  ['members', de ? 'Mitglieder' : 'Members'],
+                  ['members', clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'],
                   ['games', de ? 'Spielverlauf' : 'Match history'],
                   ['donations', de ? 'Spenden' : 'Donations'],
                 ]}
@@ -654,7 +689,7 @@ export default function DevClans() {
                         <Card className="p-4 text-sm text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
                         <div className="grid grid-cols-2 gap-4">
                           <Card className="p-4 text-center">
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">{de ? 'Mitglieder' : 'Members'}</p>
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">{clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'}</p>
                             <p className="mt-1 text-xl font-black text-white">
                               {fmtNum(clan.members)}
                               {limit != null && <span className="text-sm font-semibold text-zinc-400"> / {limit}</span>}
@@ -686,7 +721,7 @@ export default function DevClans() {
                       const label = myRole
                         ? clan.kind === 'clan'
                           ? de ? 'Clan verlassen' : 'Leave clan'
-                          : de ? 'Community verlassen' : 'Leave community'
+                          : de ? 'Nicht mehr folgen' : 'Unfollow'
                         : inOtherClan
                           ? de ? `Du bist schon in [${member.clan!.tag}]` : `You are already in [${member.clan!.tag}]`
                           : full
@@ -694,8 +729,8 @@ export default function DevClans() {
                             : requested
                               ? de ? 'Anfrage gesendet' : 'Request sent'
                               : clan.open
-                                ? clan.kind === 'clan' ? (de ? 'Clan beitreten' : 'Join clan') : de ? 'Community beitreten' : 'Join community'
-                                : de ? 'Beitritt anfragen' : 'Request to join'
+                                ? clan.kind === 'clan' ? (de ? 'Clan beitreten' : 'Join clan') : de ? 'Community folgen' : 'Follow community'
+                                : clan.kind === 'clan' ? (de ? 'Beitritt anfragen' : 'Request to join') : de ? 'Folgen anfragen' : 'Request to follow'
                       return (
                         <div className="space-y-2">
                           <button
@@ -717,7 +752,7 @@ export default function DevClans() {
                       <Card className="p-4">
                         <p className="text-xs font-bold uppercase tracking-wider text-zinc-200">{de ? 'Clan-Aussehen (nur für Leader)' : 'Clan look (leaders only)'}</p>
                         <p className="mt-2 text-xs text-zinc-400">
-                          {de ? 'Logo (quadratisch) und Banner (breit) wählen; direkt danach kannst du das Bild zoomen und verschieben. Das Banner liegt hinter dem Kürzel und dem Namen und, ausgeblendet, hinter der ganzen Seite. Gespeichert wird nur in diesem Browser.' : 'Choose a logo (square) and a banner (wide); right after that you can zoom and move the picture. The banner sits behind the tag and the name and, faded out, behind the whole page. It is only saved in this browser.'}
+                          {de ? 'Logo (quadratisch) und Banner (breit) wählen; direkt danach kannst du das Bild zoomen und verschieben. Das Banner liegt hinter dem Kürzel und dem Namen und, ausgeblendet, im Hintergrund des Clan-Fensters. Gespeichert wird nur in diesem Browser.' : 'Choose a logo (square) and a banner (wide); right after that you can zoom and move the picture. The banner sits behind the tag and the name and, faded out, in the background of the clan window. It is only saved in this browser.'}
                         </p>
                         <div className="mt-3 flex flex-wrap items-center gap-3">
                           <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => {
@@ -751,11 +786,11 @@ export default function DevClans() {
                     {clan.roster.map((m) => (
                       <div key={m.name} className="flex items-center gap-3 px-4 py-3 text-sm">
                         <span className="flex-1 font-semibold text-white">{m.name}</span>
-                        <Pill tone={m.role === 'leader' ? 'blue' : m.role === 'officer' ? 'green' : 'gray'}>{m.role === 'leader' ? 'Leader' : m.role === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'}</Pill>
+                        <Pill tone={m.role === 'leader' ? 'blue' : m.role === 'officer' ? 'green' : 'gray'}>{roleLabel(m.role, clan.kind)}</Pill>
                         <span className="w-24 text-right tabular-nums text-zinc-400">{fmtNum(m.wins)} {de ? 'Siege' : 'wins'}</span>
                       </div>
                     ))}
-                    <p className="px-4 py-3 text-center text-xs text-zinc-500">{de ? `Beispiel-Mitglieder, in Wirklichkeit ${fmtNum(clan.members)}${limit != null ? ` von ${limit}` : ''}.` : `Sample members, in reality ${fmtNum(clan.members)}${limit != null ? ` of ${limit}` : ''}.`}</p>
+                    <p className="px-4 py-3 text-center text-xs text-zinc-500">{clan.kind === 'community' ? (de ? `Beispiel-Follower, in Wirklichkeit ${fmtNum(clan.members)}.` : `Sample followers, in reality ${fmtNum(clan.members)}.`) : de ? `Beispiel-Mitglieder, in Wirklichkeit ${fmtNum(clan.members)} von ${limit}.` : `Sample members, in reality ${fmtNum(clan.members)} of ${limit}.`}</p>
                   </Card>
                 )}
 
@@ -806,6 +841,31 @@ export default function DevClans() {
           </div>
         </div>
       </footer>
+
+      {notice && member.clan && (
+        <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-white/10 bg-[#11141a] p-6 shadow-2xl">
+            <h2 className="text-xl font-black uppercase tracking-widest text-white">{de ? 'Du bist schon in einem Clan' : 'You are already in a clan'}</h2>
+            <p className="text-sm text-zinc-300">{de ? `Du bist in [${member.clan.tag}]. Ein Spieler kann nur in einem Clan sein, also auch keinen zweiten gründen. Verlasse zuerst deinen Clan.` : `You are in [${member.clan.tag}]. A player can only be in one clan, so you cannot found a second one either. Leave your clan first.`}</p>
+            <div className="flex justify-end gap-3">
+              <button type="button" onClick={() => setNotice(false)} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
+                {de ? 'Schließen' : 'Close'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMember((m) => ({ ...m, clan: null }))
+                  setNotice(false)
+                  setCreating(true)
+                }}
+                className="rounded-lg bg-red-700 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-red-600"
+              >
+                {de ? 'Clan verlassen und neuen erstellen' : 'Leave clan and create a new one'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {creating && (
         <CreateClanDialog

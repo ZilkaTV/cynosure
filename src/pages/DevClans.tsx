@@ -53,6 +53,21 @@ const nowText = () => {
   const p = (n: number) => String(n).padStart(2, '0')
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
+const CHAT_STORE = 'cyn:demo-chat'
+/** A message in the chat of a clan or community. */
+type ChatMsg = { name: string; text: string; at: string }
+function readChats(): Record<string, ChatMsg[]> {
+  try {
+    const v = JSON.parse(localStorage.getItem(CHAT_STORE) ?? '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, ChatMsg[]>) : {}
+  } catch {
+    return {}
+  }
+}
+const CHAT_SEED = {
+  de: ['gg alle zusammen', 'Hat jemand Lust auf eine Teams-Runde heute Abend?', 'Scrim um 20 Uhr, wer ist dabei?', 'Willkommen an die Neuen!', 'Bin dabei', 'Ich bringe noch zwei Leute mit'],
+  en: ['gg everyone', 'Anyone up for a Teams game tonight?', 'Scrim at 8pm, who is in?', 'Welcome to the new members!', "I'm in", "I'll bring two more people"],
+}
 const REPORTED_STORE = 'cyn:demo-reported'
 function readReported(): string[] {
   try {
@@ -228,6 +243,54 @@ function Emblem({ c, custom, size }: { c: DemoClan; custom?: Custom; size: numbe
       {src && <Logo c={c} custom={custom} size={size} />}
       <TagSquare c={c} size={size} />
     </span>
+  )
+}
+
+/** Chat of a clan or community: members and followers write, everyone can read. Messages go through the same word filter as clan names. */
+function ClanChat({ de, clan, canWrite, sent, onSend }: { de: boolean; clan: DemoClan; canWrite: boolean; sent: ChatMsg[]; onSend: (text: string) => void }) {
+  const [text, setText] = useState('')
+  const endRef = useRef<HTMLDivElement>(null)
+  const names = clan.roster.map((m) => m.name)
+  const seed: ChatMsg[] = (de ? CHAT_SEED.de : CHAT_SEED.en).map((t, i) => ({ name: names[i % Math.max(1, names.length)] ?? 'Player', text: t, at: `18:${String(5 + i * 7).padStart(2, '0')}` }))
+  const all = [...seed, ...sent]
+  const clean = text.trim()
+  const blocked = clean !== '' && hasForbiddenWord(clean)
+  useEffect(() => {
+    endRef.current?.scrollIntoView?.({ block: 'nearest' })
+  }, [sent.length])
+  const send = () => {
+    if (!clean || blocked) return
+    onSend(clean)
+    setText('')
+  }
+  return (
+    <Card className="flex flex-col overflow-hidden">
+      <div className="max-h-[26rem] min-h-[16rem] space-y-3 overflow-y-auto p-5" aria-label="Chat">
+        {all.map((m, i) => (
+          <div key={i}>
+            <p className="text-sm">
+              <span className={`font-bold ${m.name === 'Zilka' ? 'text-emerald-400' : 'text-sky-300'}`}>{m.name}</span>
+              <span className="ml-2 text-[11px] text-zinc-500">{m.at}</span>
+            </p>
+            <p className="text-sm text-zinc-200">{m.text}</p>
+          </div>
+        ))}
+        <div ref={endRef} />
+      </div>
+      <div className="flex gap-3 border-t border-white/10 p-4">
+        <input
+          value={text}
+          onChange={(e) => setText(e.target.value.slice(0, 200))}
+          onKeyDown={(e) => e.key === 'Enter' && send()}
+          disabled={!canWrite}
+          placeholder={canWrite ? (de ? 'Nachricht schreiben …' : 'Write a message …') : clan.kind === 'clan' ? (de ? 'Tritt dem Clan bei, um zu schreiben' : 'Join the clan to chat') : de ? 'Folge der Community, um zu schreiben' : 'Follow the community to chat'}
+          className={`${inputCls} ${blocked ? 'border-red-500/70' : 'border-white/10'}`}
+        />
+        <button type="button" disabled={!canWrite || !clean || blocked} onClick={send} className={`${btnPrimary} shrink-0 px-6`} style={{ backgroundColor: BLUE }}>
+          {de ? 'Senden' : 'Send'}
+        </button>
+      </div>
+    </Card>
   )
 }
 
@@ -983,6 +1046,7 @@ export default function DevClans() {
   const [reported, setReported] = useState<string[]>(readReported)
   const [reporting, setReporting] = useState(false)
   const [applying, setApplying] = useState(false)
+  const [chats, setChats] = useState<Record<string, ChatMsg[]>>(readChats)
   const [applications, setApplications] = useState<Record<string, Application>>(readApplications)
   const [toast, setToast] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -1041,6 +1105,13 @@ export default function DevClans() {
       /* the demo just forgets */
     }
   }, [reported])
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAT_STORE, JSON.stringify(chats))
+    } catch {
+      /* the demo just forgets */
+    }
+  }, [chats])
   useEffect(() => {
     try {
       localStorage.setItem(APPLICATION_STORE, JSON.stringify(applications))
@@ -1255,6 +1326,7 @@ export default function DevClans() {
             setWallet(DEFAULT_WALLET)
             setReported([])
             setApplications({})
+            setChats({})
           }}
           className="rounded px-2 py-0.5 hover:bg-white/10 hover:text-white"
         >
@@ -1437,6 +1509,7 @@ export default function DevClans() {
                 items={[
                   ['overview', de ? 'Übersicht' : 'Overview'],
                   ['members', clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'],
+                  ['chat', 'Chat'],
                   ['games', de ? 'Spielverlauf' : 'Game history'],
                   ['donations', de ? 'Spenden' : 'Donations'],
                 ]}
@@ -1762,6 +1835,21 @@ export default function DevClans() {
                       )
                     })()}
                   </>
+                )}
+
+                {/* ── chat ── */}
+                {tab === 'chat' && (
+                  <ClanChat
+                    de={de}
+                    clan={clan}
+                    canWrite={!!myRole}
+                    sent={chats[clan.tag] ?? []}
+                    onSend={(text) => {
+                      const d = new Date()
+                      const at = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+                      setChats((c) => ({ ...c, [clan.tag]: [...(c[clan.tag] ?? []), { name: 'Zilka', text, at }].slice(-100) }))
+                    }}
+                  />
                 )}
 
                 {/* ── donations ── */}

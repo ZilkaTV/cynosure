@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { supabase } from './supabase'
 import { useProfile } from './useProfile'
+import { useIsAdmin } from './useSession'
 
 export interface TodayMetrics {
   memberCount: number | null
@@ -23,6 +24,8 @@ export interface TodayMetrics {
 /** Whether the signed-in visitor currently holds the "inner circle" Discord role. */
 export function useIsInnerCircle(): boolean {
   const { profile } = useProfile()
+  // admins have full access: everything of the inner circle is open to them too
+  const isAdmin = useIsAdmin()
   const [isInnerCircle, setIsInnerCircle] = useState(false)
 
   useEffect(() => {
@@ -44,7 +47,7 @@ export function useIsInnerCircle(): boolean {
     }
   }, [profile])
 
-  return isInnerCircle
+  return isInnerCircle || isAdmin
 }
 
 function todayUtcDateString() {

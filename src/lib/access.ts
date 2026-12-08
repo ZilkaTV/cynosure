@@ -182,6 +182,8 @@ export function useAccess(): Access {
   }, [profile])
 
   if (!profile) return { status: 'guest', daysLeft: null, lastWinAt: null, expiresAt: null }
+  // admins have full access, whatever their games say (also before the roster is read and even if they have no stats row)
+  if (isAdmin) return { status: 'permanent', permanentReason: 'staff', daysLeft: null, lastWinAt: null, expiresAt: null }
   if (!shared?.roster) return { status: 'loading', daysLeft: null, lastWinAt: null, expiresAt: null }
   const member = shared.roster.members.find((m) => m.publicId === profile.openfront_id)
   // while OpenFront is asked directly, the answer is "loading" (which never blocks), not a flash of the lock screen

@@ -121,8 +121,9 @@ check('long IN list works', !r.error && r.data.length === 1, r)
 // chat
 r = await q({ table: 'cyn_clan_chat_messages', op: 'insert', values: { author_name: 'Alice', content: '  hello  ' }, filters: [], order: [] }, A)
 check('chat post', !r.error, r)
-r = await q({ table: 'cyn_clan_chat_messages', op: 'insert', values: { author_name: 'Alice', content: 'again' }, filters: [], order: [] }, A)
-check('chat rate limit', /rate_limited/.test(r.error?.message ?? ''), r)
+r = await q({ table: 'cyn_clan_chat_messages', op: 'insert', values: { author_name: 'Bobby', content: 'first' }, filters: [], order: [] }, ['d2', 'bob'])
+r = await q({ table: 'cyn_clan_chat_messages', op: 'insert', values: { author_name: 'Bobby', content: 'again' }, filters: [], order: [] }, ['d2', 'bob'])
+check('chat rate limit (a member who is no admin)', /rate_limited/.test(r.error?.message ?? ''), r)
 r = await q({ table: 'cyn_chat_message_counts', op: 'select', select: 'openfront_id, count', filters: [], order: [] })
 check('chat counter incremented', r.data?.[0]?.count === 1, r)
 r = await q({ table: 'cyn_clan_chat_messages', op: 'select', select: '*', filters: [], order: [] }, C)
@@ -285,8 +286,13 @@ check('channels can be removed', r.data?.yt_channel == null && r.data?.twitch_ch
 r = await media('POST', A, 'avatar', PNG)
 check('a PNG avatar is accepted', r.status === 200 && /\.png$/.test(r.body?.url ?? ''), r)
 const avatarUrl = r.body?.url
+r = await media('POST', B, 'avatar', PNG)
+r = await media('POST', B, 'avatar', PNG)
+check('uploads in quick succession are slowed down (a member who is no admin)', r.status === 429, r)
+r = await media('DELETE', B, 'avatar')
 r = await media('POST', A, 'banner', PNG)
-check('uploads in quick succession are slowed down', r.status === 429, r)
+check('an admin is not slowed down', r.status === 200, r)
+r = await q({ table: 'cyn_members', op: 'update', values: { banner_fit: '10,90,2' }, filters: [{ col: 'openfront_id', op: 'eq', val: 'AAAA1111' }], order: [] }, A)
 r = await q({ table: 'cyn_members', op: 'select', select: 'avatar_fit, banner_fit', filters: [{ col: 'openfront_id', op: 'eq', val: 'AAAA1111' }], order: [], single: 'maybe' })
 check('a new avatar starts with a fresh placement, the banner keeps its own', r.data?.avatar_fit == null && r.data?.banner_fit === '10,90,2', r)
 r = await q({ table: 'cyn_members', op: 'select', select: '*', filters: [{ col: 'openfront_id', op: 'eq', val: 'AAAA1111' }], order: [], single: 'maybe' })
@@ -544,6 +550,23 @@ r = await boost('GET', '/api/boosters/summary', A)
 check('summary: different cards per rarity for every collector', r.status === 200 && typeof r.body.summary.AAAA1111 === 'object' && Object.values(r.body.summary.AAAA1111).every((n) => Number.isInteger(n) && n >= 1), r)
 r = await boost('GET', '/api/boosters/summary')
 check('summary: signed out -> 401', r.status === 401, r)
+
+// ── admins have full access ──
+await svc('import?table=cyn_event_admins', [{ discord_username: 'dave', user_id: 'd4' }]) // an admin who is neither a member row nor in the inner circle
+const D = ['d4', 'dave']
+r = await q({ table: 'cyn_metrics_daily', op: 'select', select: '*', filters: [], order: [] }, D)
+check('admin: reads the inner-circle tables without being in the inner circle', !r.error, r)
+r = await q({ table: 'cyn_clan_chat_messages', op: 'select', select: '*', filters: [], order: [] }, D)
+check('admin: reads the member chat without a member row', !r.error, r)
+r = await q({ table: 'cyn_game_nights', op: 'insert', values: { starts_at: new Date(Date.now() + 86400000).toISOString(), note: 'admin-delete-test', created_by: 'AAAA1111' }, filters: [], order: [] }, A)
+r = await q({ table: 'cyn_game_nights', op: 'select', select: 'id', filters: [{ col: 'note', op: 'eq', val: 'admin-delete-test' }], order: [] }, A)
+const gnAdmin = r.data?.[0]?.id
+r = await q({ table: 'cyn_game_nights', op: 'delete', filters: [{ col: 'id', op: 'eq', val: gnAdmin }], order: [] }, D)
+r = await q({ table: 'cyn_game_nights', op: 'select', select: 'id', filters: [{ col: 'id', op: 'eq', val: gnAdmin }], order: [] }, A)
+check('admin: removes a game night somebody else created', gnAdmin != null && r.data?.length === 0, r)
+r = await q({ table: 'cyn_clan_chat_messages', op: 'insert', values: { content: 'admin one' }, filters: [], order: [] }, A)
+r = await q({ table: 'cyn_clan_chat_messages', op: 'insert', values: { content: 'admin two right after' }, filters: [], order: [] }, A)
+check('admin: no flood limit in the chat', !r.error, r)
 
 // ── admin log: what admins did above is in the log; nobody writes it through the API ──
 r = await q({ table: 'cyn_admin_log', op: 'select', select: '*', filters: [], order: [{ col: 'id', asc: false }] }, A)

@@ -38,7 +38,9 @@ const nowIso = () => new Date().toISOString()
 const PUBLIC = () => true
 const SIGNED_IN = (c) => !!c.user
 const ADMIN = async (c) => !!c.user && (await c.isAdmin())
-const MEMBER = async (c) => !!c.user && !!(await c.myMember())
+// Admins have full access: they pass the member-only and inner-circle-only reads even without a registered member row (writes in the name of a member
+// still need that member row: nobody posts as somebody else, and an admin without a row has no name to post under).
+const MEMBER = async (c) => !!c.user && (!!(await c.myMember()) || (await c.isAdmin()))
 const INNER = async (c) => !!c.user && (await c.isInner())
 const SERVICE_ONLY = () => false
 
@@ -149,7 +151,7 @@ const RULES = {
       if (body.length > 500) throw new DbError('P0001', 'invalid_length: comment is too long (max 500 characters)')
       if (BLOCKED.test(normalizeChat(body))) throw new DbError('P0001', 'blocked_content: comment contains blocked language')
       const recent = await c.db.prepare('SELECT COUNT(*) AS n FROM cyn_game_comments WHERE author_openfront_id = ? AND created_at > ?').bind(m.openfront_id, new Date(Date.now() - 30000).toISOString()).first()
-      if ((recent?.n ?? 0) >= 3) throw new DbError('P0001', 'rate_limited: wait a bit before commenting again')
+      if ((recent?.n ?? 0) >= 3 && !(await c.isAdmin())) throw new DbError('P0001', 'rate_limited: wait a bit before commenting again')
       const parent = row.parent_id == null ? null : Number(row.parent_id)
       if (parent != null) {
         const p = await c.db.prepare('SELECT game_id FROM cyn_game_comments WHERE id = ?').bind(parent).first()
@@ -204,7 +206,7 @@ const RULES = {
       if (body.length > 500) throw new DbError('P0001', 'invalid_length: comment is too long (max 500 characters)')
       if (BLOCKED.test(normalizeChat(body))) throw new DbError('P0001', 'blocked_content: comment contains blocked language')
       const recent = await c.db.prepare('SELECT COUNT(*) AS n FROM cyn_profile_comments WHERE author_openfront_id = ? AND created_at > ?').bind(m.openfront_id, new Date(Date.now() - 30000).toISOString()).first()
-      if ((recent?.n ?? 0) >= 3) throw new DbError('P0001', 'rate_limited: wait a bit before commenting again')
+      if ((recent?.n ?? 0) >= 3 && !(await c.isAdmin())) throw new DbError('P0001', 'rate_limited: wait a bit before commenting again')
       if (!(await c.db.prepare('SELECT 1 AS x FROM cyn_members WHERE openfront_id = ?').bind(row.profile_id).first())) throw new DbError('P0001', 'invalid_target: profile not found')
       return { profile_id: row.profile_id, author_openfront_id: m.openfront_id, author_name: m.in_game_name || m.openfront_id, body }
     },
@@ -236,7 +238,7 @@ const RULES = {
       const dup = await c.db.prepare("SELECT 1 AS x FROM cyn_reports WHERE reporter_openfront_id = ? AND target_type = ? AND target_id = ? AND status = 'open'").bind(m.openfront_id, type, target).first()
       if (dup) throw new DbError('P0001', 'already_reported: you have already reported this')
       const recent = await c.db.prepare('SELECT COUNT(*) AS n FROM cyn_reports WHERE reporter_openfront_id = ? AND created_at > ?').bind(m.openfront_id, new Date(Date.now() - 3_600_000).toISOString()).first()
-      if ((recent?.n ?? 0) >= 5) throw new DbError('P0001', 'rate_limited: too many reports, try again later')
+      if ((recent?.n ?? 0) >= 5 && !(await c.isAdmin())) throw new DbError('P0001', 'rate_limited: too many reports, try again later')
       return { reporter_openfront_id: m.openfront_id, target_type: type, target_id: target, reason: row.reason, note, status: 'open' }
     },
     update: ADMIN,
@@ -264,6 +266,7 @@ const RULES = {
       return row
     },
     delete: async (c) => {
+      if (c.user && (await c.isAdmin())) return true
       const m = c.user && (await c.myMember())
       return m && (await c.isInner()) ? { sql: 'created_by = ?', args: [m.openfront_id] } : false
     },
@@ -278,7 +281,7 @@ const RULES = {
       if (content.length === 0) throw new DbError('P0001', 'invalid_length: message is empty')
       if (content.length > 500) throw new DbError('P0001', 'invalid_length: message is too long (max 500 characters)')
       const last = await c.db.prepare('SELECT created_at FROM cyn_clan_chat_messages WHERE author_user_id = ? ORDER BY created_at DESC LIMIT 1').bind(c.user.id).first()
-      if (last && Date.now() - Date.parse(last.created_at) < 60000) throw new DbError('P0001', 'rate_limited: wait a bit before posting again')
+      if (last && Date.now() - Date.parse(last.created_at) < 60000 && !(await c.isAdmin())) throw new DbError('P0001', 'rate_limited: wait a bit before posting again')
       if (BLOCKED.test(normalizeChat(content))) throw new DbError('P0001', 'blocked_content: message contains blocked language')
       return { author_user_id: c.user.id, author_openfront_id: m.openfront_id, author_name: m.in_game_name || m.openfront_id, content }
     },
@@ -395,8 +398,9 @@ function makeContext(env, user, service) {
     myMember: () => once('member', () => db.prepare('SELECT openfront_id, in_game_name FROM cyn_members WHERE user_id = ? LIMIT 1').bind(user.id).first()),
     isAdmin: () => once('admin', async () => !!(await db.prepare('SELECT 1 AS x FROM cyn_event_admins WHERE user_id = ? LIMIT 1').bind(user.id).first())),
     isModerator: () => once('mod', async () => !!(await db.prepare('SELECT 1 AS x FROM cyn_chat_moderators WHERE user_id = ? LIMIT 1').bind(user.id).first())),
+    // the inner circle, and every admin (admins have full access to what the inner circle has)
     isInner: () =>
-      once('inner', async () => !!(await db.prepare('SELECT 1 AS x FROM cyn_members m JOIN cyn_inner_circle ic ON ic.openfront_id = m.openfront_id WHERE m.user_id = ? LIMIT 1').bind(user.id).first())),
+      once('inner', async () => (await once('admin', async () => !!(await db.prepare('SELECT 1 AS x FROM cyn_event_admins WHERE user_id = ? LIMIT 1').bind(user.id).first()))) || !!(await db.prepare('SELECT 1 AS x FROM cyn_members m JOIN cyn_inner_circle ic ON ic.openfront_id = m.openfront_id WHERE m.user_id = ? LIMIT 1').bind(user.id).first())),
   }
 }
 

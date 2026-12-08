@@ -69,7 +69,8 @@ export async function handleProfileMedia(request, env) {
   const gapKey = `pm:${me.openfront_id}`
   if (env.HOT_DB) {
     const last = await env.HOT_DB.prepare('SELECT updated_at FROM blobs WHERE key = ?').bind(gapKey).first()
-    if (last && Date.now() - Date.parse(last.updated_at) < MIN_GAP_MS) return json(429, { error: 'too_fast', message: 'Wait a few seconds before the next upload.' })
+    const isAdminUser = last && Date.now() - Date.parse(last.updated_at) < MIN_GAP_MS && !!(await env.DB.prepare('SELECT 1 AS x FROM cyn_event_admins WHERE user_id = ? LIMIT 1').bind(user.id).first())
+    if (last && Date.now() - Date.parse(last.updated_at) < MIN_GAP_MS && !isAdminUser) return json(429, { error: 'too_fast', message: 'Wait a few seconds before the next upload.' })
   }
   const max = MAX_BYTES[kind]
   if (Number(request.headers.get('Content-Length') ?? 0) > max) return json(413, { error: 'too_large', max })

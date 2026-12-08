@@ -21,6 +21,21 @@ type Role = 'leader' | 'officer' | 'member'
 /** The viewer in the demo: ONE clan at most (rule for the real system), any number of communities. */
 type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[] }
 const MEMBER_STORE = 'cyn:demo-membership'
+const CREATED_STORE = 'cyn:demo-created'
+
+/** Rules for a new clan (the same ones a real system would check on the server). */
+const TAG_RE = /^[A-Za-z0-9]{2,5}$/
+const NAME_MIN = 3
+const NAME_MAX = 30
+const normName = (n: string) => n.trim().replace(/\s+/g, ' ').toLowerCase()
+function readCreated(): DemoClan[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(CREATED_STORE) ?? '[]')
+    return Array.isArray(v) ? (v as DemoClan[]) : []
+  } catch {
+    return []
+  }
+}
 const DEFAULT_MEMBERSHIP: Membership = { clan: { tag: 'CYN', role: 'leader' }, communities: ['UN', 'ROYS'], requests: [] }
 function readMembership(): Membership {
   try {
@@ -205,6 +220,108 @@ function ImageEditor({ what, src, de, onSave, onCancel }: { what: 'logo' | 'bann
   )
 }
 
+/** "Create a clan": name and tag are checked live against the rules and against every clan and community that exists. */
+function CreateClanDialog({ de, taken, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
+  const [name, setName] = useState('')
+  const [tag, setTag] = useState('')
+  const [open, setOpen] = useState(true)
+  const [description, setDescription] = useState('')
+  const [touched, setTouched] = useState(false)
+
+  const cleanName = name.trim().replace(/\s+/g, ' ')
+  const nameLenOk = cleanName.length >= NAME_MIN && cleanName.length <= NAME_MAX
+  const nameTaken = taken.some((c) => normName(c.name) === normName(name))
+  const tagFormatOk = TAG_RE.test(tag)
+  const tagTaken = taken.some((c) => c.tag.toUpperCase() === tag.toUpperCase())
+  const ok = nameLenOk && !nameTaken && tagFormatOk && !tagTaken
+
+  const rule = (good: boolean, text: string, show = true) => (
+    <li className={`flex items-center gap-2 text-xs ${!show ? 'text-zinc-500' : good ? 'text-emerald-400' : 'text-red-400'}`}>
+      <span aria-hidden>{!show ? '•' : good ? '✓' : '✕'}</span>
+      {text}
+    </li>
+  )
+
+  const submit = () => {
+    setTouched(true)
+    if (!ok) return
+    const t = tag.toUpperCase()
+    onCreate({
+      tag: t,
+      name: cleanName,
+      kind: 'clan',
+      members: 1,
+      open,
+      boosted: false,
+      plutonium: 0,
+      caps: 0,
+      description: { de: description.trim() || 'Ein neuer Clan.', en: description.trim() || 'A new clan.' },
+      hue: [...t].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7),
+      roster: [{ name: de ? 'Du' : 'You', role: 'leader', wins: 0 }],
+    })
+  }
+
+  const input = 'w-full rounded-xl border bg-white/5 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2'
+  return (
+    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label={de ? 'Clan erstellen' : 'Create a clan'}>
+      <form
+        className="w-full max-w-lg space-y-4 rounded-2xl border border-white/10 bg-[#11141a] p-6 shadow-2xl"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <h2 className="text-xl font-black uppercase tracking-widest text-white">{de ? 'Clan erstellen' : 'Create a clan'}</h2>
+
+        <div className="space-y-1.5">
+          <label htmlFor="clan-name" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            {de ? 'Clan-Name' : 'Clan name'}
+          </label>
+          <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${input} ${touched && (!nameLenOk || nameTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
+          <ul className="space-y-0.5">
+            {rule(nameLenOk, de ? `${NAME_MIN} bis ${NAME_MAX} Zeichen` : `${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
+            {rule(!nameTaken, de ? 'Dieser Name ist schon vergeben' : 'This name is already taken', name.length > 0 && nameTaken)}
+          </ul>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="clan-tag" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            {de ? 'Clan-Kürzel (Tag)' : 'Clan tag'}
+          </label>
+          <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${input} uppercase ${touched && (!tagFormatOk || tagTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
+          <ul className="space-y-0.5">
+            {rule(tagFormatOk, de ? '2 bis 5 Zeichen, nur Buchstaben und Zahlen' : '2 to 5 characters, letters and numbers only', tag.length > 0)}
+            {rule(!tagTaken, de ? 'Dieses Kürzel ist schon vergeben' : 'This tag is already taken', tag.length > 0 && tagTaken)}
+          </ul>
+        </div>
+
+        <div className="space-y-1.5">
+          <label htmlFor="clan-desc" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            {de ? 'Beschreibung (optional)' : 'Description (optional)'}
+          </label>
+          <textarea id="clan-desc" value={description} onChange={(e) => setDescription(e.target.value.slice(0, 200))} rows={2} className={`${input} border-white/10`} />
+        </div>
+
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
+          <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />
+          {de ? 'Offen für alle (sonst nur auf Einladung)' : 'Open to everybody (otherwise invite only)'}
+        </label>
+
+        <p className="text-xs text-zinc-500">{de ? `Ein Clan hat höchstens ${CLAN_LIMIT} Mitglieder. Du wirst Leader und kannst danach Logo und Banner setzen.` : `A clan has at most ${CLAN_LIMIT} members. You become the leader and can then set a logo and banner.`}</p>
+
+        <div className="flex justify-end gap-3">
+          <button type="button" onClick={onCancel} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
+            {de ? 'Abbrechen' : 'Cancel'}
+          </button>
+          <button type="submit" className="rounded-lg px-5 py-2 text-xs font-bold uppercase tracking-wider text-white" style={{ backgroundColor: BLUE, opacity: ok ? 1 : 0.5 }}>
+            {de ? 'Clan erstellen' : 'Create clan'}
+          </button>
+        </div>
+      </form>
+    </div>
+  )
+}
+
 const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => <div className={`rounded-xl border border-white/10 bg-white/5 ${className}`}>{children}</div>
 
 export default function DevClans() {
@@ -215,6 +332,8 @@ export default function DevClans() {
   const [query, setQuery] = useState('')
   const [member, setMember] = useState<Membership>(readMembership)
   const [error, setError] = useState<string | null>(null)
+  const [created, setCreated] = useState<DemoClan[]>(readCreated)
+  const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
   const logoInput = useRef<HTMLInputElement>(null)
   const bannerInput = useRef<HTMLInputElement>(null)
@@ -224,7 +343,8 @@ export default function DevClans() {
   const view: View = raw === 'mine' ? 'mine' : raw === 'map' && section === 'clan' ? 'map' : 'browse'
   const tag = params.get('clan')
   const tab = params.get('tab') ?? 'overview'
-  const clan = tag ? DEMO_CLANS.find((c) => c.tag === tag) : undefined
+  const allClans = useMemo(() => [...DEMO_CLANS, ...created], [created])
+  const clan = tag ? allClans.find((c) => c.tag === tag) : undefined
 
   useEffect(() => {
     try {
@@ -233,6 +353,13 @@ export default function DevClans() {
       setError(de ? 'Der Speicher des Browsers ist voll.' : 'The browser storage is full.')
     }
   }, [customs, de])
+  useEffect(() => {
+    try {
+      localStorage.setItem(CREATED_STORE, JSON.stringify(created))
+    } catch {
+      /* the demo just forgets */
+    }
+  }, [created])
   useEffect(() => {
     try {
       localStorage.setItem(MEMBER_STORE, JSON.stringify(member))
@@ -268,8 +395,8 @@ export default function DevClans() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const mine = (c: DemoClan) => (c.kind === 'clan' ? member.clan?.tag === c.tag : member.communities.includes(c.tag))
-    return DEMO_CLANS.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))).sort((a, b) => b.members - a.members)
-  }, [section, view, query, member])
+    return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))).sort((a, b) => b.members - a.members)
+  }, [allClans, section, view, query, member])
 
   const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.communities.includes(c.tag) ? 'member' : null)
   const roleLabel = (r: Role) => (r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member')
@@ -331,6 +458,7 @@ export default function DevClans() {
           onClick={() => {
             setMember(DEFAULT_MEMBERSHIP)
             setCustoms({})
+            setCreated([])
           }}
           className="rounded px-2 py-0.5 hover:bg-black/10"
         >
@@ -393,6 +521,20 @@ export default function DevClans() {
                   ←
                 </Link>
                 <h1 className="text-3xl font-black uppercase tracking-[0.2em] text-white">{section === 'community' ? 'Community' : 'Clans'}</h1>
+                {section === 'clan' && (
+                  <div className="ml-auto flex flex-col items-end gap-1">
+                    <button
+                      type="button"
+                      disabled={member.clan != null}
+                      onClick={() => setCreating(true)}
+                      className="rounded-lg px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+                      style={{ backgroundColor: BLUE }}
+                    >
+                      {de ? 'Clan erstellen' : 'Create a clan'}
+                    </button>
+                    {member.clan && <span className="text-[11px] text-zinc-500">{de ? 'Du bist schon in einem Clan.' : 'You are already in a clan.'}</span>}
+                  </div>
+                )}
               </div>
               <Tabs<View>
                 center
@@ -664,6 +806,20 @@ export default function DevClans() {
           </div>
         </div>
       </footer>
+
+      {creating && (
+        <CreateClanDialog
+          de={de}
+          taken={allClans}
+          onCancel={() => setCreating(false)}
+          onCreate={(c) => {
+            setCreated((prev) => [...prev, c])
+            setMember((m) => ({ ...m, clan: { tag: c.tag, role: 'leader' } }))
+            setCreating(false)
+            go({ section: null, view: null, clan: c.tag, tab: 'overview' })
+          }}
+        />
+      )}
 
       {editing && clan && (
         <ImageEditor

@@ -1265,9 +1265,9 @@ export default function DevClans() {
     if (!clan) return []
     return clan.roster
       .map((m) => ({ name: m.name, id: (hash(m.name) % 9000) + 1000, rank: Math.max(1, Math.round(40000 / (m.wins + 20))) }))
-      .filter((f) => f.rank <= 150)
+      .filter((f) => f.rank <= 500)
       .sort((a, b) => a.rank - b.rank)
-      .slice(0, 5)
+      .slice(0, 10)
   }, [clan])
 
   // ── donations tab ──
@@ -1520,6 +1520,7 @@ export default function DevClans() {
                   ['overview', de ? 'Übersicht' : 'Overview'],
                   ['members', clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'],
                   ['chat', 'Chat'],
+                  ['fame', 'Hall of Fame'],
                   ['games', de ? 'Spielverlauf' : 'Game history'],
                   ['donations', de ? 'Spenden' : 'Donations'],
                 ]}
@@ -1575,22 +1576,6 @@ export default function DevClans() {
                             <p className="mt-2 text-base font-bold leading-snug text-amber-300">{taxLabel(taxOf(clan), de)}</p>
                           </Card>
                         </div>
-                        {fame.length > 0 && (
-                          <Card className="space-y-3 p-5">
-                            <Label>Hall of Fame</Label>
-                            <ul className="space-y-2">
-                              {fame.map((f) => (
-                                <li key={f.name} className="flex items-center justify-between gap-3">
-                                  <span className="flex items-center gap-2.5">
-                                    <Icon d={ICON.crown} className={`h-4 w-4 ${f.rank <= 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
-                                    <PlayerName name={f.name} verified={false} id={f.id} />
-                                  </span>
-                                  <span className="text-sm font-bold text-zinc-200">#{f.rank} {de ? 'Rangliste' : 'Leaderboard'}</span>
-                                </li>
-                              ))}
-                            </ul>
-                          </Card>
-                        )}
                         {clan.kind === 'clan' && rulesOf(clan).length > 0 && (
                           <Card className="space-y-3 p-5">
                             <Label>{de ? 'Regeln' : 'Rules'}</Label>
@@ -1654,6 +1639,9 @@ export default function DevClans() {
                       </button>
                       <button type="button" className={btnPrimary} style={{ backgroundColor: BLUE }}>
                         Boost
+                      </button>
+                      <button type="button" onClick={() => go({ tab: 'fame' })} className={btnPrimary} style={{ backgroundColor: BLUE }}>
+                        Hall of Fame
                       </button>
                       {(isLeader || myRole === 'officer') && (
                         <button type="button" onClick={() => setManaging(true)} className={btnGhost}>
@@ -1864,6 +1852,28 @@ export default function DevClans() {
                       )
                     })()}
                   </>
+                )}
+
+                {/* ── hall of fame ── */}
+                {tab === 'fame' && (
+                  <Card className="space-y-3 p-5">
+                    <Label>Hall of Fame</Label>
+                    {fame.length === 0 ? (
+                      <p className="py-6 text-center text-sm text-zinc-500">{de ? 'Noch niemand auf der Rangliste.' : 'Nobody on the leaderboard yet.'}</p>
+                    ) : (
+                      <ul className="space-y-2">
+                        {fame.map((f) => (
+                          <li key={f.name} className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-5 py-3.5">
+                            <span className="flex items-center gap-2.5">
+                              <Icon d={ICON.crown} className={`h-4 w-4 ${f.rank <= 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
+                              <PlayerName name={f.name} verified={false} id={f.id} />
+                            </span>
+                            <span className="text-sm font-bold text-zinc-200">#{f.rank} {de ? 'Rangliste' : 'Leaderboard'}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </Card>
                 )}
 
                 {/* ── chat ── */}

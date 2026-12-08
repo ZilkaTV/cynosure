@@ -1,18 +1,32 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CLAN_LIMIT, DEMO_CLANS, type ClanKind, type DemoClan } from '../data/demoClans'
+import { CLAN_LIMIT, DEMO_CLANS, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 
-// Prototype for OpenFront's clan system (profile menu > Development > Clan & Community). The whole page imitates the OpenFront web client 1:1 (its
-// background, top navigation and the clan modal with its tabs, list and detail view) so that the OpenFront developers see the idea in their own look.
-// It covers the whole window, so none of the cynclan.com navigation is visible. Added on top of what OpenFront has: a Community section (big YouTuber
-// communities, no member limit), clans capped at 100 members, and a logo + banner a leader can set (the banner sits behind the tag and the name and,
-// faded out, behind the whole page - like on the new player cards). Sample data only (src/data/demoClans.ts); logos and banners set here stay in this browser.
+// Prototype for OpenFront's clan system (profile menu > Development > Clan & Community). The whole page imitates the OpenFront web client 1:1 (background,
+// top navigation, the clan window with its tabs, list, Overview / Members / Game history / Donations, and the dialogs) so that the OpenFront developers
+// see the idea in their own look. It covers the whole window, so none of the cynclan.com navigation is visible. Added on top of what OpenFront has: a
+// Community section (big YouTuber communities with followers instead of members), clans capped at 100 members and only ONE clan per player, creating a
+// clan, and a logo + banner a leader can set (the banner sits behind the tag and, faded out, in the background of the clan window - like on the new player
+// cards). Sample data only (src/data/demoClans.ts); logos and banners set here stay in this browser. Pictures, icons and map thumbnails are loaded from
+// OpenFront's own CDN (they are allowed by the site's CSP) and simply stay empty if OpenFront renames them.
 
 const STORE = 'cyn:demo-clans'
 const BLUE = '#0084d1' // OpenFront "malibu blue"
 const BLUE_LIGHT = '#3b8bf0' // active tab / nav colour of the real client
-const BG_IMAGE = 'https://cdn.ofedge.io/game_assets/_assets/images/background.e795d7faa9e4.webp'
+const CDN = 'https://cdn.ofedge.io/game_assets/_assets/'
+const IMG = (file: string) => `${CDN}images/${file}`
+const BG_IMAGE = IMG('background.e795d7faa9e4.webp')
+const LOGO = IMG('OpenFrontLogo.032dff0bb225.svg')
+const PLUTONIUM = IMG('PlutoniumIcon.5c2cc208b37a.svg')
+const BOTTLE_CAP = IMG('BottleCapIcon.8f4a3b6ab697.svg')
+const MAPS: Record<string, string> = {
+  PASSAGE: 'maps/passage/thumbnail.b9909506612e.webp',
+  PLUTO: 'maps/pluto/thumbnail.6603fce9f2a9.webp',
+  'VANCOUVER ISLAND': 'maps/vancouverisland/thumbnail.242633bb7ed6.webp',
+  MADAGASCAR: 'maps/madagascar/thumbnail.13ad674b4a13.webp',
+  LEVANT: 'maps/levant/thumbnail.ba1c2e8073d9.webp',
+}
 
 type Custom = { logo?: string; banner?: string }
 type Customs = Record<string, Custom>
@@ -92,30 +106,60 @@ function drawAdjusted(ctx: CanvasRenderingContext2D, img: HTMLImageElement, w: n
   ctx.drawImage(img, w / 2 + px * w - dw / 2, h / 2 + py * h - dh / 2, dw, dh)
 }
 
-const fmtNum = (n: number) => n.toLocaleString('de-DE')
+const fmtNum = (n: number) => n.toLocaleString('en-US')
+const hash = (s: string) => [...s].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7)
 const gradient = (hue: number): CSSProperties => ({ backgroundImage: `linear-gradient(120deg, hsl(${hue} 55% 22%), hsl(${(hue + 40) % 360} 60% 32%) 55%, hsl(${(hue + 80) % 360} 50% 18%))` })
 const bannerStyle = (c: DemoClan, custom?: Custom): CSSProperties => (custom?.banner ? { backgroundImage: `url(${custom.banner})`, backgroundSize: 'cover', backgroundPosition: 'center' } : gradient(c.hue))
-const fade = (dir: string): CSSProperties => ({ maskImage: `linear-gradient(${dir}, black 30%, transparent)`, WebkitMaskImage: `linear-gradient(${dir}, black 30%, transparent)` })
+const fadeDown: CSSProperties = { maskImage: 'linear-gradient(to bottom, black 30%, transparent)', WebkitMaskImage: 'linear-gradient(to bottom, black 30%, transparent)' }
 /** The banner of a row: stretched over its whole length, getting stronger towards the right. */
 const rowFade: CSSProperties = { maskImage: 'linear-gradient(to right, transparent 5%, black 75%)', WebkitMaskImage: 'linear-gradient(to right, transparent 5%, black 75%)' }
+
+// ── small OpenFront-style building blocks ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const Icon = ({ d, className = 'h-5 w-5' }: { d: string; className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+)
+const ICON = {
+  back: 'M19 12H5m6-6-6 6 6 6',
+  bell: 'M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7M10 20a2 2 0 0 0 4 0',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01',
+  gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z',
+  chevronDown: 'm6 9 6 6 6-6',
+  chevronRight: 'm9 6 6 6-6 6',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3',
+  external: 'M7 17 17 7M8 7h9v9',
+  userPlus: 'M15 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M8.5 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM19 8v6M22 11h-6',
+  sort: 'M4 6h16M4 12h10M4 18h5',
+  stats: 'M5 21V11m7 10V4m7 17v-7',
+  link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
+  replay: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5',
+  crown: 'M3 8l4 4 5-7 5 7 4-4-2 11H5z',
+  shield: 'M12 3l8 3v6c0 4.5-3.2 7.6-8 9-4.8-1.4-8-4.5-8-9V6z',
+  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0',
+}
+
+const Cap = ({ className = 'h-4 w-4' }: { className?: string }) => <img src={BOTTLE_CAP} alt="" className={className} />
+const Plutonium = ({ className = 'h-4 w-4' }: { className?: string }) => <img src={PLUTONIUM} alt="" className={className} />
 
 /** The clan logo; without one OpenFront shows the tag on a square. */
 function Logo({ c, custom, size }: { c: DemoClan; custom?: Custom; size: number }) {
   const src = custom?.logo ?? c.logo
   const box: CSSProperties = { width: size, height: size }
   return src ? (
-    <img src={src} alt="" style={box} className="shrink-0 rounded-lg border border-white/10 bg-zinc-900 object-cover" />
+    <img src={src} alt="" style={box} className="shrink-0 rounded-xl border border-white/10 bg-zinc-900 object-cover" />
   ) : (
-    <span style={{ ...box, background: '#4a3322', fontSize: Math.max(9, size / 3.4) }} className="flex shrink-0 items-center justify-center rounded-lg border border-white/10 font-bold tracking-tight text-white">
+    <span style={{ ...box, background: '#4a3322', fontSize: Math.max(10, size / 3.2) }} className="flex shrink-0 items-center justify-center rounded-xl border border-white/10 font-bold tracking-tight text-white">
       {c.tag}
     </span>
   )
 }
 
-/** [TAG] with the banner behind it. */
-function TagChip({ c, custom, big }: { c: DemoClan; custom?: Custom; big?: boolean }) {
+/** [TAG] chip of the clan page; the banner sits behind it. */
+function TagChip({ c, custom }: { c: DemoClan; custom?: Custom }) {
   return (
-    <span className={`shrink-0 rounded-md border border-white/25 font-bold tracking-wide text-white shadow-md ${big ? 'px-2.5 py-1 text-sm' : 'px-1.5 py-0.5 text-[11px]'}`} style={bannerStyle(c, custom)}>
+    <span className="shrink-0 rounded-full border border-white/20 px-3.5 py-1.5 text-sm font-bold tracking-wide text-white" style={bannerStyle(c, custom)}>
       <span className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.95)]">[{c.tag}]</span>
     </span>
   )
@@ -123,14 +167,35 @@ function TagChip({ c, custom, big }: { c: DemoClan; custom?: Custom; big?: boole
 
 function Pill({ children, tone }: { children: ReactNode; tone: 'blue' | 'green' | 'red' | 'gray' | 'gold' }) {
   const cls =
-    tone === 'blue' ? 'border-sky-500/60 bg-sky-500/10 text-sky-300' : tone === 'green' ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : tone === 'red' ? 'border-red-500/60 bg-red-500/10 text-red-300' : tone === 'gold' ? 'border-amber-500/70 bg-amber-500/10 text-amber-300' : 'border-white/20 bg-white/5 text-zinc-300'
-  return <span className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${cls}`}>{children}</span>
+    tone === 'blue'
+      ? 'border-sky-500/50 bg-sky-500/10 text-sky-300'
+      : tone === 'green'
+        ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300'
+        : tone === 'red'
+          ? 'border-red-500/50 bg-red-500/10 text-red-300'
+          : tone === 'gold'
+            ? 'border-amber-500/60 bg-amber-500/10 text-amber-300'
+            : 'border-white/20 bg-white/5 text-zinc-300'
+  return <span className={`whitespace-nowrap rounded-full border px-3 py-1 text-[10px] font-bold uppercase tracking-wider ${cls}`}>{children}</span>
 }
 
-/** OpenFront's own tab strip: capital letters, the active one underlined in blue. */
-function Tabs<T extends string>({ items, value, onChange, center }: { items: [T, string][]; value: T; onChange: (v: T) => void; center?: boolean }) {
+const BackButton = ({ onClick, to, label }: { onClick?: () => void; to?: string; label: string }) => {
+  const cls = 'flex h-12 w-12 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-zinc-200 hover:bg-white/10'
+  return to ? (
+    <Link to={to} aria-label={label} className={cls}>
+      <Icon d={ICON.back} />
+    </Link>
+  ) : (
+    <button type="button" onClick={onClick} aria-label={label} className={cls}>
+      <Icon d={ICON.back} />
+    </button>
+  )
+}
+
+/** OpenFront's tab strip: capital letters, the active one blue with a blue underline. */
+function Tabs<T extends string>({ items, value, onChange }: { items: [T, string][]; value: T; onChange: (v: T) => void }) {
   return (
-    <div className={`flex gap-1 border-b border-white/10 ${center ? 'justify-center' : ''}`} role="tablist">
+    <div className="flex shrink-0 justify-center gap-1 border-b border-white/10 bg-black/20" role="tablist">
       {items.map(([k, label]) => (
         <button
           key={k}
@@ -138,7 +203,7 @@ function Tabs<T extends string>({ items, value, onChange, center }: { items: [T,
           role="tab"
           aria-selected={value === k}
           onClick={() => onChange(k)}
-          className={`-mb-px border-b-2 px-5 py-3.5 text-sm font-bold uppercase tracking-wider transition-colors ${value === k ? 'text-white' : 'border-transparent text-zinc-400 hover:text-white'}`}
+          className={`-mb-px border-b-2 px-5 py-4 text-[15px] font-bold uppercase tracking-wider transition-colors ${value === k ? '' : 'border-transparent text-zinc-400 hover:text-white'}`}
           style={value === k ? { borderColor: BLUE_LIGHT, color: BLUE_LIGHT } : undefined}
         >
           {label}
@@ -148,20 +213,46 @@ function Tabs<T extends string>({ items, value, onChange, center }: { items: [T,
   )
 }
 
-const Atom = () => (
-  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden>
-    <ellipse cx="8" cy="8" rx="6.5" ry="2.6" />
-    <ellipse cx="8" cy="8" rx="6.5" ry="2.6" transform="rotate(60 8 8)" />
-    <ellipse cx="8" cy="8" rx="6.5" ry="2.6" transform="rotate(120 8 8)" />
-    <circle cx="8" cy="8" r="1.3" fill="currentColor" />
-  </svg>
-)
-const Cap = () => (
-  <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor" aria-hidden>
-    <ellipse cx="8" cy="9" rx="7" ry="4" />
-    <ellipse cx="8" cy="6.5" rx="6" ry="3" opacity=".7" />
-  </svg>
-)
+/** The rounded segmented switch (ALL / FFA / TEAM ..., RECENT / TOP DONORS ...). */
+function Segmented<T extends string>({ items, value, onChange, small }: { items: [T, ReactNode][]; value: T; onChange: (v: T) => void; small?: boolean }) {
+  return (
+    <div className={`flex gap-1 rounded-xl border border-white/10 bg-black/30 p-1 ${small ? 'w-fit' : ''}`} role="tablist">
+      {items.map(([k, label]) => (
+        <button
+          key={k}
+          type="button"
+          role="tab"
+          aria-selected={value === k}
+          onClick={() => onChange(k)}
+          className={`flex items-center justify-center gap-1.5 rounded-lg border text-xs font-bold uppercase tracking-wider transition-colors ${small ? 'px-4 py-2' : 'flex-1 py-3'} ${value === k ? 'border-sky-700/70 bg-sky-900/40 text-sky-400' : 'border-transparent text-zinc-400 hover:text-white'}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => <div className={`rounded-xl border border-white/10 bg-white/[0.04] ${className}`}>{children}</div>
+const Label = ({ children }: { children: ReactNode }) => <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">{children}</p>
+const btnPrimary = 'rounded-xl px-6 py-3.5 text-sm font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
+const btnGhost = 'rounded-xl border border-white/10 bg-zinc-800/70 px-6 py-3.5 text-sm font-black uppercase tracking-wider text-white transition-colors hover:bg-zinc-700/70'
+const inputCls = 'w-full rounded-xl border bg-white/[0.04] px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2'
+
+/** The shell of a dialog: the same look as the clan window (back arrow, wide title, divider). */
+function Dialog({ title, onClose, children, label }: { title: string; onClose: () => void; children: ReactNode; label: string }) {
+  return (
+    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label={label}>
+      <div className="flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e1218] shadow-2xl">
+        <div className="flex items-center gap-4 border-b border-white/10 px-6 py-5">
+          <BackButton onClick={onClose} label={label} />
+          <h2 className="text-2xl font-bold uppercase tracking-[0.15em] text-white">{title}</h2>
+        </div>
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">{children}</div>
+      </div>
+    </div>
+  )
+}
 
 /** Zoom in/out and move (drag, wheel or sliders) a logo or banner before it is saved. */
 function ImageEditor({ what, src, de, onSave, onCancel }: { what: 'logo' | 'banner'; src: string; de: boolean; onSave: (dataUrl: string) => void; onCancel: () => void }) {
@@ -189,65 +280,64 @@ function ImageEditor({ what, src, de, onSave, onCancel }: { what: 'logo' | 'bann
   }, [img, w, h, zoom, px, py])
 
   const slider = (label: string, value: number, min: number, max: number, step: number, set: (v: number) => void) => (
-    <label className="flex items-center gap-3 text-xs text-zinc-300">
-      <span className="w-28 shrink-0 font-bold uppercase tracking-wider text-zinc-400">{label}</span>
+    <label className="flex items-center gap-3">
+      <span className="w-32 shrink-0">
+        <Label>{label}</Label>
+      </span>
       <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => set(Number(e.target.value))} className="flex-1" />
     </label>
   )
 
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label={what === 'logo' ? 'Logo' : 'Banner'}>
-      <div className="w-full max-w-2xl space-y-4 rounded-2xl border border-white/10 bg-[#11141a] p-5 shadow-2xl">
-        <h2 className="text-lg font-black uppercase tracking-widest text-white">{what === 'logo' ? (de ? 'Logo anpassen' : 'Adjust logo') : de ? 'Banner anpassen' : 'Adjust banner'}</h2>
-        {bad ? (
-          <p className="text-sm text-amber-400">{de ? 'Das Bild konnte nicht gelesen werden.' : 'The picture could not be read.'}</p>
-        ) : (
-          <>
-            <canvas
-              ref={canvas}
-              width={w}
-              height={h}
-              className={`touch-none cursor-grab rounded-lg border border-white/15 active:cursor-grabbing ${what === 'logo' ? 'mx-auto w-64' : 'w-full'}`}
-              onPointerDown={(e) => {
-                e.currentTarget.setPointerCapture(e.pointerId)
-                drag.current = { x: e.clientX, y: e.clientY, px, py }
-              }}
-              onPointerMove={(e) => {
-                const d = drag.current
-                if (!d) return
-                const r = e.currentTarget.getBoundingClientRect()
-                setPx(clamp(d.px + (e.clientX - d.x) / r.width, -1, 1))
-                setPy(clamp(d.py + (e.clientY - d.y) / r.height, -1, 1))
-              }}
-              onPointerUp={() => (drag.current = null)}
-              onPointerCancel={() => (drag.current = null)}
-              onWheel={(e) => setZoom((z) => clamp(z * (e.deltaY < 0 ? 1.08 : 1 / 1.08), 0.3, 4))}
-            />
-            <p className="text-center text-xs text-zinc-500">{de ? 'Mit der Maus verschieben, mit dem Mausrad oder dem Regler zoomen.' : 'Drag to move, use the mouse wheel or the slider to zoom.'}</p>
-            <div className="space-y-2">
-              {slider(de ? 'Zoom' : 'Zoom', zoom, 0.3, 4, 0.01, setZoom)}
-              {slider(de ? 'Links / Rechts' : 'Left / right', px, -1, 1, 0.005, setPx)}
-              {slider(de ? 'Oben / Unten' : 'Up / down', py, -1, 1, 0.005, setPy)}
-            </div>
-          </>
-        )}
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <button type="button" onClick={() => (setZoom(1), setPx(0), setPy(0))} className="mr-auto text-xs font-bold uppercase tracking-wider text-zinc-400 hover:text-white">
-            {de ? 'Zurücksetzen' : 'Reset'}
-          </button>
-          <button type="button" onClick={onCancel} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
-            {de ? 'Abbrechen' : 'Cancel'}
-          </button>
-          <button type="button" disabled={!img} onClick={() => canvas.current && onSave(canvas.current.toDataURL('image/jpeg', 0.85))} className="rounded-lg px-5 py-2 text-xs font-bold uppercase tracking-wider text-white disabled:opacity-40" style={{ backgroundColor: BLUE }}>
-            {de ? 'Übernehmen' : 'Apply'}
-          </button>
-        </div>
+    <Dialog title={what === 'logo' ? (de ? 'Logo anpassen' : 'Adjust logo') : de ? 'Banner anpassen' : 'Adjust banner'} onClose={onCancel} label={what === 'logo' ? 'Logo' : 'Banner'}>
+      {bad ? (
+        <p className="text-sm text-amber-400">{de ? 'Das Bild konnte nicht gelesen werden.' : 'The picture could not be read.'}</p>
+      ) : (
+        <>
+          <canvas
+            ref={canvas}
+            width={w}
+            height={h}
+            className={`touch-none cursor-grab rounded-xl border border-white/15 active:cursor-grabbing ${what === 'logo' ? 'mx-auto w-64' : 'w-full'}`}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId)
+              drag.current = { x: e.clientX, y: e.clientY, px, py }
+            }}
+            onPointerMove={(e) => {
+              const d = drag.current
+              if (!d) return
+              const r = e.currentTarget.getBoundingClientRect()
+              setPx(clamp(d.px + (e.clientX - d.x) / r.width, -1, 1))
+              setPy(clamp(d.py + (e.clientY - d.y) / r.height, -1, 1))
+            }}
+            onPointerUp={() => (drag.current = null)}
+            onPointerCancel={() => (drag.current = null)}
+            onWheel={(e) => setZoom((z) => clamp(z * (e.deltaY < 0 ? 1.08 : 1 / 1.08), 0.3, 4))}
+          />
+          <p className="text-center text-xs text-zinc-500">{de ? 'Mit der Maus verschieben, mit dem Mausrad oder dem Regler zoomen.' : 'Drag to move, use the mouse wheel or the slider to zoom.'}</p>
+          <div className="space-y-3">
+            {slider('Zoom', zoom, 0.3, 4, 0.01, setZoom)}
+            {slider(de ? 'Links / Rechts' : 'Left / right', px, -1, 1, 0.005, setPx)}
+            {slider(de ? 'Oben / Unten' : 'Up / down', py, -1, 1, 0.005, setPy)}
+          </div>
+        </>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-3">
+        <button type="button" onClick={() => (setZoom(1), setPx(0), setPy(0))} className="mr-auto text-xs font-bold uppercase tracking-wider text-zinc-400 hover:text-white">
+          {de ? 'Zurücksetzen' : 'Reset'}
+        </button>
+        <button type="button" onClick={onCancel} className={btnGhost}>
+          {de ? 'Abbrechen' : 'Cancel'}
+        </button>
+        <button type="button" disabled={!img} onClick={() => canvas.current && onSave(canvas.current.toDataURL('image/jpeg', 0.85))} className={btnPrimary} style={{ backgroundColor: BLUE }}>
+          {de ? 'Übernehmen' : 'Apply'}
+        </button>
       </div>
-    </div>
+    </Dialog>
   )
 }
 
-/** "Create a clan": name and tag are checked live against the rules and against every clan and community that exists. */
+/** "Create a clan": every requirement is shown up front and checked live (also against every clan and community that exists). */
 function CreateClanDialog({ de, taken, currentClan, onLeave, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; onLeave: () => void; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
   const [name, setName] = useState('')
   const [tag, setTag] = useState('')
@@ -264,8 +354,10 @@ function CreateClanDialog({ de, taken, currentClan, onLeave, onCreate, onCancel 
 
   /** One line of the checklist: grey until the field is touched, then green or red. */
   const rule = (good: boolean, text: string, touched: boolean) => (
-    <li className={`flex items-center gap-2 text-xs ${!touched ? 'text-zinc-500' : good ? 'text-emerald-400' : 'text-red-400'}`}>
-      <span aria-hidden>{!touched ? '•' : good ? '✓' : '✕'}</span>
+    <li className={`flex items-center gap-2 text-sm ${!touched ? 'text-zinc-500' : good ? 'text-emerald-400' : 'text-red-400'}`}>
+      <span aria-hidden className="w-4 text-center">
+        {!touched ? '•' : good ? '✓' : '✕'}
+      </span>
       {text}
     </li>
   )
@@ -283,26 +375,23 @@ function CreateClanDialog({ de, taken, currentClan, onLeave, onCreate, onCancel 
       plutonium: 0,
       caps: 0,
       description: { de: description.trim() || 'Ein neuer Clan.', en: description.trim() || 'A new clan.' },
-      hue: [...t].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 360, 7),
+      hue: hash(t) % 360,
       roster: [{ name: de ? 'Du' : 'You', role: 'leader', wins: 0 }],
     })
   }
 
-  const input = 'w-full rounded-xl border bg-white/5 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2'
   return (
-    <div className="fixed inset-0 z-[300] flex items-center justify-center bg-black/75 p-4" role="dialog" aria-modal="true" aria-label={de ? 'Clan erstellen' : 'Create a clan'}>
+    <Dialog title={de ? 'Clan erstellen' : 'Create a clan'} onClose={onCancel} label={de ? 'Clan erstellen' : 'Create a clan'}>
       <form
-        className="w-full max-w-lg space-y-4 rounded-2xl border border-white/10 bg-[#11141a] p-6 shadow-2xl"
+        className="space-y-5"
         onSubmit={(e) => {
           e.preventDefault()
           submit()
         }}
       >
-        <h2 className="text-xl font-black uppercase tracking-widest text-white">{de ? 'Clan erstellen' : 'Create a clan'}</h2>
-
-        <div className="space-y-1.5 rounded-xl border border-white/10 bg-white/[0.03] p-3">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">{de ? 'Voraussetzungen' : 'Requirements'}</p>
-          <ul className="space-y-0.5">
+        <Card className="space-y-2 p-4">
+          <Label>{de ? 'Voraussetzungen' : 'Requirements'}</Label>
+          <ul className="space-y-1">
             {rule(notInClan, de ? 'Du bist in keinem Clan (ein Spieler kann nur in einem Clan sein)' : 'You are in no clan (a player can only be in one clan)', true)}
             {rule(nameLenOk, de ? `Name: ${NAME_MIN} bis ${NAME_MAX} Zeichen` : `Name: ${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
             {rule(!nameTaken, de ? 'Name: noch nicht vergeben' : 'Name: not taken yet', name.length > 0)}
@@ -310,54 +399,134 @@ function CreateClanDialog({ de, taken, currentClan, onLeave, onCreate, onCancel 
             {rule(!tagTaken, de ? 'Kürzel: noch nicht vergeben' : 'Tag: not taken yet', tag.length > 0)}
           </ul>
           {!notInClan && (
-            <button type="button" onClick={onLeave} className="mt-1 text-xs font-bold uppercase tracking-wider text-red-400 hover:underline">
+            <button type="button" onClick={onLeave} className="pt-1 text-xs font-bold uppercase tracking-wider text-red-400 hover:underline">
               {de ? `[${currentClan}] jetzt verlassen` : `Leave [${currentClan}] now`}
             </button>
           )}
-        </div>
+        </Card>
 
-        <div className="space-y-1.5">
-          <label htmlFor="clan-name" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            {de ? 'Clan-Name' : 'Clan name'}
+        <div className="space-y-2">
+          <label htmlFor="clan-name">
+            <Label>{de ? 'Clan-Name' : 'Clan name'}</Label>
           </label>
-          <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${input} ${name.length > 0 && (!nameLenOk || nameTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
+          <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${inputCls} ${name.length > 0 && (!nameLenOk || nameTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="clan-tag" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            {de ? 'Clan-Kürzel (Tag)' : 'Clan tag'}
+        <div className="space-y-2">
+          <label htmlFor="clan-tag">
+            <Label>{de ? 'Clan-Kürzel (Tag)' : 'Clan tag'}</Label>
           </label>
-          <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${input} uppercase ${tag.length > 0 && (!tagFormatOk || tagTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
+          <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${inputCls} uppercase ${tag.length > 0 && (!tagFormatOk || tagTaken) ? 'border-red-500/70' : 'border-white/10'}`} />
         </div>
 
-        <div className="space-y-1.5">
-          <label htmlFor="clan-desc" className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-            {de ? 'Beschreibung (optional)' : 'Description (optional)'}
+        <div className="space-y-2">
+          <label htmlFor="clan-desc">
+            <Label>{de ? 'Beschreibung (optional)' : 'Description (optional)'}</Label>
           </label>
-          <textarea id="clan-desc" value={description} onChange={(e) => setDescription(e.target.value.slice(0, 200))} rows={2} className={`${input} border-white/10`} />
+          <textarea id="clan-desc" value={description} onChange={(e) => setDescription(e.target.value.slice(0, 200))} rows={2} className={`${inputCls} border-white/10`} />
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-zinc-300">
-          <input type="checkbox" checked={open} onChange={(e) => setOpen(e.target.checked)} />
-          {de ? 'Offen für alle (sonst nur auf Einladung)' : 'Open to everybody (otherwise invite only)'}
-        </label>
+        <Segmented
+          value={open ? 'open' : 'invite'}
+          onChange={(v) => setOpen(v === 'open')}
+          items={[
+            ['open', de ? 'Offen für alle' : 'Open to everybody'],
+            ['invite', de ? 'Nur auf Einladung' : 'Invite only'],
+          ]}
+        />
 
         <p className="text-xs text-zinc-500">{de ? `Ein Clan hat höchstens ${CLAN_LIMIT} Mitglieder. Du wirst Leader und kannst danach Logo und Banner setzen.` : `A clan has at most ${CLAN_LIMIT} members. You become the leader and can then set a logo and banner.`}</p>
 
         <div className="flex justify-end gap-3">
-          <button type="button" onClick={onCancel} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
+          <button type="button" onClick={onCancel} className={btnGhost}>
             {de ? 'Abbrechen' : 'Cancel'}
           </button>
-          <button type="submit" disabled={!ok} title={ok ? undefined : de ? 'Erst alle Voraussetzungen erfüllen' : 'Meet all requirements first'} className="rounded-lg px-5 py-2 text-xs font-bold uppercase tracking-wider text-white disabled:cursor-not-allowed disabled:opacity-40" style={{ backgroundColor: BLUE }}>
+          <button type="submit" disabled={!ok} title={ok ? undefined : de ? 'Erst alle Voraussetzungen erfüllen' : 'Meet all requirements first'} className={btnPrimary} style={{ backgroundColor: BLUE }}>
             {de ? 'Clan erstellen' : 'Create clan'}
           </button>
         </div>
       </form>
+    </Dialog>
+  )
+}
+
+// ── sample data for the detail tabs ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const SINCE = ['25.6.2026.', '3.7.2026.', '19.8.2026.', '2.10.2026.', '14.11.2026.']
+const lossesOf = (m: DemoMember) => Math.max(1, Math.round(m.wins * (0.12 + (hash(m.name) % 40) / 100)))
+
+interface Game {
+  map: string
+  result: 'win' | 'loss'
+  mode: 'FFA' | 'TEAM' | 'HVN' | 'RANKED'
+  type: string
+  players: string
+  duration: string
+  time: string
+}
+const GAMES: Game[] = [
+  { map: 'PASSAGE', result: 'win', mode: 'FFA', type: 'FFA', players: '1 / 12 total', duration: '15min 45s', time: 'Today at 09:13' },
+  { map: 'PLUTO', result: 'loss', mode: 'TEAM', type: '7 Teams', players: '3 / 14 total', duration: '6min 42s', time: 'Today at 09:07' },
+  { map: 'VANCOUVER ISLAND', result: 'loss', mode: 'FFA', type: 'FFA', players: '1 / 50 total', duration: '12min 03s', time: 'Today at 08:40' },
+  { map: 'MADAGASCAR', result: 'win', mode: 'RANKED', type: '1v1', players: '1 / 2 total', duration: '9min 18s', time: 'Today at 08:12' },
+  { map: 'LEVANT', result: 'win', mode: 'TEAM', type: 'Duos', players: '4 / 24 total', duration: '21min 30s', time: 'Yesterday at 22:31' },
+  { map: 'PLUTO', result: 'loss', mode: 'HVN', type: 'Humans vs Nations', players: '5 / 5 total', duration: '18min 02s', time: 'Yesterday at 21:05' },
+]
+
+function GameCard({ g, names, de }: { g: Game; names: string[]; de: boolean }) {
+  const win = g.result === 'win'
+  return (
+    <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.04]">
+      <div className="relative h-40 bg-gradient-to-b from-[#16324d] to-[#0b1624]">
+        <img src={CDN + MAPS[g.map]} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => (e.currentTarget.style.display = 'none')} />
+        <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+        <span className={`absolute left-3 top-3 rounded-full px-3 py-1 text-xs font-black uppercase tracking-wide text-white ${win ? 'bg-green-600' : 'bg-red-600'}`}>{win ? (de ? 'Sieg!' : 'Victory!') : de ? 'Niederlage' : 'Defeat'}</span>
+        <span className="absolute right-3 top-3 flex gap-2">
+          {[ICON.stats, ICON.link, ICON.replay].map((d) => (
+            <span key={d} className="flex h-9 w-9 items-center justify-center rounded-lg text-white" style={{ backgroundColor: BLUE }}>
+              <Icon d={d} className="h-4 w-4" />
+            </span>
+          ))}
+        </span>
+        <span className="absolute bottom-3 left-3 text-sm font-black uppercase tracking-wide text-white">{g.map}</span>
+        <span className="absolute bottom-3 right-3 rounded-md bg-black/70 px-2.5 py-1 text-[11px] font-bold text-white">{g.time}</span>
+      </div>
+      <div className="grid grid-cols-3 gap-2 border-t border-white/10 px-4 py-3 text-center">
+        {[
+          [de ? 'Spielart' : 'Game type', g.type],
+          [de ? 'Clan-Spieler' : 'Clan players', g.players],
+          [de ? 'Dauer' : 'Duration', g.duration],
+        ].map(([k, v]) => (
+          <div key={k}>
+            <Label>{k}</Label>
+            <p className="mt-1 text-sm font-semibold text-white">{v}</p>
+          </div>
+        ))}
+      </div>
+      <div className="border-t border-white/10 px-4 py-2.5 text-[11px] font-bold uppercase tracking-wider">
+        <span className={win ? 'text-green-400' : 'text-zinc-500'}>{win ? (de ? 'Siegreiche Clan-Mitglieder: ' : 'Clan member winners: ') : de ? 'Clan-Mitglieder: ' : 'Clan members: '}</span>
+        <span className="font-bold normal-case text-sky-300">{names.join(', ')}</span>
+      </div>
     </div>
   )
 }
 
-const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => <div className={`rounded-xl border border-white/10 bg-white/5 ${className}`}>{children}</div>
+/** A player's name in OpenFront's light blue: a verified account gets the blue check, everybody else the #id. */
+function PlayerName({ name, verified, id }: { name: string; verified: boolean; id: number }) {
+  return (
+    <span className="flex items-center gap-1.5 text-[15px] font-bold text-sky-300">
+      {name}
+      {verified ? (
+        <svg viewBox="0 0 24 24" className="h-4 w-4 text-sky-400" fill="none" aria-hidden>
+          <circle cx="12" cy="12" r="10" fill="currentColor" />
+          <path d="m7.500 12.500 3 3 6-6.500" stroke="#0e1218" strokeWidth="2.200" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      ) : (
+        <span className="font-normal text-zinc-500">#{id}</span>
+      )}
+    </span>
+  )
+}
 
 export default function DevClans() {
   const { language } = useLanguage()
@@ -371,6 +540,13 @@ export default function DevClans() {
   const [creating, setCreating] = useState(false)
   const [customsLoaded, setCustomsLoaded] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
+  const [gameFilter, setGameFilter] = useState<'ALL' | Game['mode']>('ALL')
+  const [donTab, setDonTab] = useState<'recent' | 'top' | 'payouts'>('recent')
+  const [donFilter, setDonFilter] = useState<'all' | 'caps' | 'plutonium'>('all')
+  const [sortBy, setSortBy] = useState<'role' | 'name' | 'wins'>('role')
+  const [sortDesc, setSortDesc] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [memberQuery, setMemberQuery] = useState('')
   const logoInput = useRef<HTMLInputElement>(null)
   const bannerInput = useRef<HTMLInputElement>(null)
 
@@ -416,15 +592,6 @@ export default function DevClans() {
     }
   }, [member])
 
-  // OpenFront's logo is set in a pixel font
-  useEffect(() => {
-    const link = document.createElement('link')
-    link.rel = 'stylesheet'
-    link.href = 'https://fonts.googleapis.com/css2?family=Silkscreen:wght@700&display=swap'
-    document.head.appendChild(link)
-    return () => link.remove()
-  }, [])
-
   // the page covers the window: no scrolling of the site behind it
   useEffect(() => {
     const prev = document.body.style.overflow
@@ -450,9 +617,9 @@ export default function DevClans() {
   /** Clans have members; communities have followers (and an owner and moderators). */
   const roleLabel = (r: Role, kind: ClanKind) =>
     kind === 'community' ? (r === 'leader' ? (de ? 'Inhaber' : 'Owner') : r === 'officer' ? 'Moderator' : 'Follower') : r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'
-  const countWord = (kind: ClanKind) => (kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'members')
+  const countWord = (kind: ClanKind) => (kind === 'community' ? 'followers' : 'members')
 
-  /** Joining. A player can be in ONE clan only; communities can be joined without limit. */
+  /** Joining. A player can be in ONE clan only; communities can be followed without limit. */
   const join = (c: DemoClan) => {
     setMember((m) => {
       if (c.kind === 'clan' && m.clan) return m
@@ -489,11 +656,51 @@ export default function DevClans() {
   const isLeader = myRole === 'leader'
   const activeNav = clan ? clan.kind : section
 
-  const navItems: { label: string; id?: 'clan' | 'community' }[] = [{ label: de ? 'Spielen' : 'Play' }, { label: 'Shop' }, { label: de ? 'Inventar' : 'Inventory' }, { label: de ? 'Rangliste' : 'Leaderboard' }, { label: 'Clans', id: 'clan' }, { label: 'Community', id: 'community' }]
+  const navItems: { label: string; id?: 'clan' | 'community' }[] = [{ label: de ? 'Spielen' : 'Play' }, { label: de ? 'Shop' : 'Store' }, { label: de ? 'Inventar' : 'Inventory' }, { label: de ? 'Rangliste' : 'Leaderboard' }, { label: 'Clans', id: 'clan' }, { label: 'Community', id: 'community' }]
+
+  // ── members tab ──
+  const roster = useMemo(() => {
+    if (!clan) return []
+    const q = memberQuery.trim().toLowerCase()
+    const order = { leader: 0, officer: 1, member: 2 } as const
+    const rows = clan.roster.filter((m) => !q || m.name.toLowerCase().includes(q) || m.role.includes(q))
+    rows.sort((a, b) => (sortBy === 'name' ? a.name.localeCompare(b.name) : sortBy === 'wins' ? b.wins - a.wins : order[a.role] - order[b.role] || b.wins - a.wins))
+    return sortDesc ? rows.reverse() : rows
+  }, [clan, memberQuery, sortBy, sortDesc])
+
+  // ── donations tab ──
+  type Donation = { name: string; id: number; verified: boolean; date: string; amount: number; kind: 'caps' | 'plutonium' }
+  const donations = useMemo<Donation[]>(() => {
+    if (!clan) return []
+    return clan.roster.flatMap((m, i) => {
+      const base = { name: m.name, id: (hash(m.name) % 9000) + 1000, verified: i % 2 === 0 }
+      const rows: Donation[] = [{ ...base, date: `7.12.2026 ${String(16 - i).padStart(2, '0')}:0${i % 6}`, amount: 400 + (hash(m.name) % 14) * 450, kind: 'caps' }]
+      if (i % 3 === 0) rows.push({ ...base, date: `6.12.2026 2${i % 4}:1${i % 6}`, amount: 5 + (hash(m.name) % 9) * 5, kind: 'plutonium' })
+      return rows
+    })
+  }, [clan])
+  const donationRows = useMemo<Donation[]>(() => {
+    const rows =
+      donTab === 'recent'
+        ? donations
+        : donTab === 'top'
+          ? Object.values(
+              donations.reduce<Record<string, Donation>>((acc, d) => {
+                const key = d.name + d.kind
+                acc[key] = { ...d, amount: (acc[key]?.amount ?? 0) + d.amount }
+                return acc
+              }, {}),
+            ).sort((a, b) => b.amount - a.amount)
+          : donations
+              .filter((d) => d.kind === 'caps')
+              .slice(0, 4)
+              .map((d) => ({ ...d, name: de ? 'Wöchentliche Auszahlung' : 'Weekly payout', verified: false, id: 0, amount: Math.round(d.amount / 3) }))
+    return rows.filter((d) => donFilter === 'all' || d.kind === donFilter)
+  }, [donations, donTab, donFilter, de])
 
   return (
     <div className="fixed inset-0 z-[200] flex flex-col overflow-hidden bg-[#0a0f1a] font-sans text-zinc-100" lang={language}>
-      {/* OpenFront's page background */}
+      {/* OpenFront's page background (stays the same on every page) */}
       <div className="pointer-events-none absolute inset-0 opacity-30" style={{ backgroundImage: `url(${BG_IMAGE})`, backgroundSize: 'cover', backgroundPosition: 'center' }} aria-hidden />
 
       {/* strip of the prototype: the only thing that is not OpenFront */}
@@ -516,16 +723,18 @@ export default function DevClans() {
       </div>
 
       {/* OpenFront top navigation */}
-      <header className="relative z-10 h-20 shrink-0 border-b border-black/60 bg-[#14161b]/95 backdrop-blur">
+      <header className="relative z-10 h-24 shrink-0 border-b border-black/60 bg-[#14161b]/95 backdrop-blur">
         <div className="mx-auto flex h-full max-w-6xl items-center gap-10 px-4">
-          <span className="flex flex-col leading-none" style={{ fontFamily: "'Silkscreen', 'Press Start 2P', monospace" }}>
-            <span className="text-[26px] font-bold tracking-tight" style={{ color: BLUE_LIGHT }}>&gt;OPENFRONT&lt;</span>
-            <span className="mt-1 text-[11px] font-bold tracking-wide" style={{ color: BLUE_LIGHT }}>v0.3p.4</span>
+          <span className="flex flex-col items-center gap-1">
+            <img src={LOGO} alt="OpenFront" className="h-8" />
+            <span className="text-[11px] font-bold tracking-wide" style={{ color: BLUE_LIGHT, fontFamily: "'Silkscreen', monospace" }}>
+              v0.37.4
+            </span>
           </span>
           <nav className="hidden items-center gap-9 sm:flex">
             {navItems.map((item) => {
               const style = { color: item.id && item.id === activeNav ? BLUE_LIGHT : '#d4d4d8' }
-              const cls = 'text-[17px] font-medium uppercase tracking-wide'
+              const cls = 'text-[18px] font-medium uppercase tracking-wide'
               return item.id ? (
                 <button key={item.label} type="button" className={cls} style={style} onClick={() => go({ section: item.id === 'community' ? 'community' : null, view: null, clan: null, tab: null })}>
                   {item.label}
@@ -538,48 +747,33 @@ export default function DevClans() {
             })}
           </nav>
           <div className="ml-auto flex items-center gap-5 border-l border-white/10 pl-6 text-zinc-300">
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-              <path d="M6 9a6 6 0 1 1 12 0c0 6 2 7 2 7H4s2-1 2-7" />
-              <path d="M10 20a2 2 0 0 0 4 0" />
-            </svg>
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-              <circle cx="12" cy="12" r="9" />
-              <path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01" />
-            </svg>
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
-            </svg>
-            <span className="flex items-center gap-1">
-              <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-pink-400 to-purple-600 text-xs font-bold text-white">ZK</span>
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                <path d="m6 9 6 6 6-6" />
-              </svg>
+            <Icon d={ICON.bell} className="h-6 w-6" />
+            <Icon d={ICON.help} className="h-6 w-6" />
+            <Icon d={ICON.gear} className="h-6 w-6" />
+            <span className="flex items-center gap-1.5 border-b-2 pb-1" style={{ borderColor: BLUE_LIGHT }}>
+              <span className="flex h-8 w-8 items-center justify-center rounded-md border border-amber-700 bg-amber-950 text-xs font-black text-amber-300">70</span>
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-pink-400 to-purple-600 text-xs font-bold text-white">ZK</span>
+              <Icon d={ICON.chevronDown} className="h-4 w-4" />
             </span>
           </div>
         </div>
       </header>
 
-      {/* the clan modal */}
+      {/* the clan window */}
       <main className="relative z-10 min-h-0 flex-1 px-3 py-6 sm:px-6">
-        <section className="relative isolate mx-auto flex h-full max-h-[56rem] max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#11141a]/95 shadow-2xl">
+        <section className="relative isolate mx-auto flex h-full max-h-[56rem] max-w-5xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e1218]/95 shadow-2xl">
           {!clan ? (
             <>
-              <div className="flex items-center gap-4 border-b border-white/10 px-6 py-5">
-                <Link to="/development" aria-label={de ? 'Zurück' : 'Back'} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/15 bg-white/5 text-lg text-zinc-200 hover:bg-white/10">
-                  ←
-                </Link>
-                <h1 className="text-3xl font-black uppercase tracking-[0.2em] text-white">{section === 'community' ? 'Community' : 'Clans'}</h1>
+              <div className="flex shrink-0 items-center gap-4 border-b border-white/10 px-6 py-5">
+                <BackButton to="/development" label={de ? 'Zurück' : 'Back'} />
+                <h1 className="text-3xl font-bold uppercase tracking-[0.2em] text-white">{section === 'community' ? 'Community' : 'Clans'}</h1>
                 {section === 'clan' && (
-                  <div className="ml-auto flex flex-col items-end gap-1">
-                    <button type="button" onClick={() => setCreating(true)} className="rounded-lg px-5 py-2.5 text-xs font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90" style={{ backgroundColor: BLUE }}>
-                      {de ? 'Clan erstellen' : 'Create a clan'}
-                    </button>
-                  </div>
+                  <button type="button" onClick={() => setCreating(true)} className={`${btnPrimary} ml-auto !py-2.5`} style={{ backgroundColor: BLUE }}>
+                    {de ? 'Clan erstellen' : 'Create a clan'}
+                  </button>
                 )}
               </div>
               <Tabs<View>
-                center
                 value={view}
                 onChange={(v) => go({ view: v === 'browse' ? null : v, clan: null, tab: null })}
                 items={[
@@ -588,31 +782,35 @@ export default function DevClans() {
                   ['browse', de ? 'Durchsuchen' : 'Browse'],
                 ]}
               />
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
                 {view === 'map' && <p className="py-20 text-center text-sm text-zinc-500">{de ? 'Die Clan-Karte ist in OpenFront noch in der Alpha. Hier nicht Teil des Prototyps.' : 'The clan map is still alpha in OpenFront. Not part of this prototype.'}</p>}
                 {view === 'browse' && (
                   <>
                     <p className="text-center text-xs text-zinc-400">
                       {section === 'clan' ? (de ? `Clans haben höchstens ${CLAN_LIMIT} Mitglieder. Du kannst nur in einem Clan sein.` : `Clans have at most ${CLAN_LIMIT} members. You can only be in one clan.`) : de ? 'Die großen Communities, zum Beispiel von YouTubern. Kein Follower-Limit.' : 'The big communities, for example of YouTubers. No follower limit.'}
                     </p>
-                    <input
-                      value={query}
-                      onChange={(e) => setQuery(e.target.value)}
-                      placeholder={section === 'clan' ? (de ? 'Nach Clankürzel suchen …' : 'Search by clan tag …') : de ? 'Community suchen …' : 'Search communities …'}
-                      className="w-full rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2"
-                      style={{ ['--tw-ring-color' as string]: BLUE }}
-                    />
+                    <div className="relative">
+                      <Icon d={ICON.search} className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        value={query}
+                        onChange={(e) => setQuery(e.target.value)}
+                        placeholder={section === 'clan' ? (de ? 'Nach Clankürzel suchen …' : 'Search by clan tag …') : de ? 'Community suchen …' : 'Search communities …'}
+                        className={`${inputCls} border-white/10 !py-3.5 pl-12`}
+                        style={{ ['--tw-ring-color' as string]: BLUE }}
+                      />
+                    </div>
                   </>
                 )}
                 {view !== 'map' && list.length === 0 && (
                   <p className="py-12 text-center text-sm text-zinc-500">
-                    {view === 'mine' ? (section === 'clan' ? (de ? 'Du bist in keinem Clan. Unter „Durchsuchen" kannst du einem beitreten (nur einer möglich).' : 'You are in no clan. Join one under “Browse” (only one is possible).') : de ? 'Du bist in keiner Community.' : 'You are in no community.') : de ? 'Nichts gefunden.' : 'Nothing found.'}
+                    {view === 'mine' ? (section === 'clan' ? (de ? 'Du bist in keinem Clan. Unter „Durchsuchen" kannst du einem beitreten (nur einer möglich).' : 'You are in no clan. Join one under “Browse” (only one is possible).') : de ? 'Du folgst keiner Community.' : 'You follow no community.') : de ? 'Nichts gefunden.' : 'Nothing found.'}
                   </p>
                 )}
                 <div className="space-y-3">
                   {(view === 'map' ? [] : list).map((c) => {
                     const cu = customs[c.tag]
                     const isFull = c.kind === 'clan' && c.members >= CLAN_LIMIT
+                    const role = roleOf(c)
                     return (
                       <button
                         key={c.tag}
@@ -620,35 +818,32 @@ export default function DevClans() {
                         onClick={() => go({ clan: c.tag, tab: 'overview' })}
                         className="group relative flex w-full items-center gap-4 overflow-hidden rounded-xl border border-white/10 bg-white/[0.04] px-5 py-4 text-left transition-colors hover:border-white/25 hover:bg-white/[0.08]"
                       >
-                        {/* the banner as a soft background of the row */}
+                        {/* the banner as a soft background of the row, over its whole length */}
                         <span className="pointer-events-none absolute inset-0" style={{ ...bannerStyle(c, cu), ...rowFade, opacity: cu?.banner ? 0.75 : 0.3 }} aria-hidden />
                         <span className="relative">
                           <Logo c={c} custom={cu} size={54} />
                         </span>
                         <span className="relative min-w-0 flex-1">
-                          <span className="flex items-center gap-2">
-                            <span className="truncate text-lg font-semibold text-white">{c.name}</span>
-                            <TagChip c={c} custom={cu} />
-                          </span>
+                          <span className="block truncate text-lg font-semibold text-white">{c.name}</span>
                           <span className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-zinc-400">
                             <span>
                               {fmtNum(c.members)}
                               {c.kind === 'clan' ? ` / ${CLAN_LIMIT}` : ''} {countWord(c.kind)}
                             </span>
                             <span className="flex items-center gap-1 text-emerald-400">
-                              <Atom />
+                              <Plutonium className="h-3.5 w-3.5" />
                               {fmtNum(c.plutonium)}
                             </span>
                             <span className="flex items-center gap-1 text-orange-400">
-                              <Cap />
+                              <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
                           </span>
                         </span>
                         <span className="relative flex shrink-0 items-center gap-2">
-                          {c.boosted && !roleOf(c) && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
-                          {roleOf(c) ? <Pill tone={roleOf(c) === 'leader' ? 'gold' : 'blue'}>{roleLabel(roleOf(c)!, c.kind)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
-                          <span className="text-xl text-zinc-400 group-hover:text-white">›</span>
+                          {c.boosted && !role && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
+                          {role ? <Pill tone={role === 'leader' ? 'gold' : 'blue'}>{roleLabel(role, c.kind)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
+                          <Icon d={ICON.chevronRight} className="h-5 w-5 text-zinc-400 group-hover:text-white" />
                         </span>
                       </button>
                     )
@@ -658,23 +853,24 @@ export default function DevClans() {
             </>
           ) : (
             <>
-              {/* the banner inside the window too (the window itself is nearly opaque), over its whole length, fading out downwards */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 opacity-70" style={{ ...bannerStyle(clan, custom), backgroundSize: '100% 100%', ...fade('to bottom') }} aria-hidden />
-              {/* detail header: back, logo, name, [TAG] on the banner */}
-              <div className="flex items-center gap-3 px-4 pb-3 pt-5 sm:px-6">
-                <button type="button" onClick={() => go({ clan: null, tab: null })} aria-label={de ? 'Zurück' : 'Back'} className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10">
-                  ←
-                </button>
+              {/* the banner inside the window (the window itself is nearly opaque), over its whole length, fading out downwards */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-72 opacity-60" style={{ ...bannerStyle(clan, custom), backgroundSize: '100% 100%', ...fadeDown }} aria-hidden />
+
+              <div className="flex shrink-0 items-center gap-4 px-6 py-5">
+                <BackButton onClick={() => go({ clan: null, tab: null })} label={de ? 'Zurück' : 'Back'} />
                 <Logo c={clan} custom={custom} size={48} />
-                <div className="min-w-0 flex-1">
-                  <h1 className="truncate text-2xl font-black uppercase tracking-wide text-white">{clan.name}</h1>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-semibold">
-                    <span className="text-emerald-400">{fmtNum(clan.plutonium)} <span className="font-normal text-zinc-400">Plutonium</span></span>
-                    <span className="text-orange-400">{fmtNum(clan.caps)} <span className="font-normal text-zinc-400">{de ? 'Flaschendeckel' : 'Caps'}</span></span>
-                    {clan.kind === 'community' && <Pill tone="blue">Community</Pill>}
-                  </div>
-                </div>
-                <TagChip c={clan} custom={custom} big />
+                <h1 className="min-w-0 flex-1 truncate text-3xl font-bold uppercase tracking-[0.12em] text-white">{clan.name}</h1>
+                <span className="hidden items-center gap-5 text-base font-bold sm:flex">
+                  <span className="flex items-center gap-2 text-emerald-400">
+                    <Plutonium className="h-5 w-5" />
+                    {fmtNum(clan.plutonium)}
+                  </span>
+                  <span className="flex items-center gap-2 text-orange-400">
+                    <Cap className="h-5 w-5" />
+                    {fmtNum(clan.caps)}
+                  </span>
+                </span>
+                <TagChip c={clan} custom={custom} />
               </div>
 
               <Tabs
@@ -683,44 +879,76 @@ export default function DevClans() {
                 items={[
                   ['overview', de ? 'Übersicht' : 'Overview'],
                   ['members', clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'],
-                  ['games', de ? 'Spielverlauf' : 'Match history'],
+                  ['games', de ? 'Spielverlauf' : 'Game history'],
                   ['donations', de ? 'Spenden' : 'Donations'],
                 ]}
               />
 
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+                {/* ── overview ── */}
                 {tab === 'overview' && (
                   <>
-                    <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_280px]">
-                      <div className="space-y-4">
-                        <Card className="p-4 text-sm text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
-                        <div className="grid grid-cols-2 gap-4">
-                          <Card className="p-4 text-center">
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">{clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'}</p>
-                            <p className="mt-1 text-xl font-black text-white">
+                    <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_360px]">
+                      <div className="space-y-5">
+                        <Card className="p-5 text-[15px] text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
+                        <div className="grid grid-cols-2 gap-5">
+                          <Card className="p-5 text-center">
+                            <Label>{clan.kind === 'community' ? 'Followers' : de ? 'Mitglieder' : 'Members'}</Label>
+                            <p className="mt-2 text-xl font-bold text-white">
                               {fmtNum(clan.members)}
                               {limit != null && <span className="text-sm font-semibold text-zinc-400"> / {limit}</span>}
                             </p>
                             {limit == null && <p className="text-[10px] text-zinc-500">{de ? 'kein Limit' : 'no limit'}</p>}
                           </Card>
-                          <Card className="p-4 text-center">
-                            <p className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">Status</p>
-                            <p className="mt-1 text-xl font-black text-white">{full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite only'}</p>
+                          <Card className="p-5 text-center">
+                            <Label>Status</Label>
+                            <p className="mt-2 text-xl font-bold text-white">{full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
                           </Card>
                         </div>
                       </div>
-                      <div className="rounded-xl border border-indigo-400/25 bg-indigo-950/40 p-4">
-                        <p className="text-xs font-bold uppercase tracking-wider text-zinc-200">Discord</p>
-                        <div className="mt-3 flex items-center gap-3">
-                          <Logo c={clan} custom={custom} size={40} />
-                          <p className="text-sm font-semibold text-white">[{clan.tag}] {clan.name}</p>
+                      {/* Discord card: the banner is the splash picture */}
+                      <div className="overflow-hidden rounded-xl border border-indigo-400/25 bg-indigo-950/40">
+                        <div className="h-40 w-full" style={bannerStyle(clan, custom)} aria-hidden />
+                        <div className="space-y-3 p-4">
+                          <div className="flex items-center gap-3">
+                            <Logo c={clan} custom={custom} size={52} />
+                            <div className="min-w-0">
+                              <p className="truncate text-[15px] font-bold text-white">
+                                [{clan.tag}] {clan.name.toUpperCase()} - OpenFront.io
+                              </p>
+                              <p className="flex items-center gap-1.5 text-xs text-zinc-400">
+                                <span className="h-2 w-2 rounded-full bg-green-500" />
+                                {Math.round(clan.members * 0.22) + 3} online · {fmtNum(Math.round(clan.members * 3.8))} members
+                              </p>
+                            </div>
+                          </div>
+                          <p className="text-xs text-zinc-300">{de ? clan.description.de : clan.description.en}</p>
+                          <button type="button" className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5865f2] py-3 text-sm font-black uppercase tracking-wider text-white shadow-lg shadow-indigo-950/60 hover:opacity-90">
+                            {de ? 'Discord öffnen' : 'Open Discord'}
+                            <Icon d={ICON.external} className="h-4 w-4" />
+                          </button>
                         </div>
-                        <button type="button" disabled className="mt-4 w-full rounded-lg bg-indigo-500 px-3 py-2 text-xs font-bold uppercase tracking-wide text-white opacity-70">
-                          {de ? 'Discord öffnen' : 'Open Discord'}
-                        </button>
                       </div>
                     </div>
-                    {clan.boosted && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <button type="button" className={`${btnPrimary} bg-gradient-to-r from-orange-500 to-orange-700`}>
+                        {de ? 'Spenden' : 'Donate'}
+                      </button>
+                      <button type="button" className={btnPrimary} style={{ backgroundColor: BLUE }}>
+                        Boost
+                      </button>
+                      {(isLeader || myRole === 'officer') && (
+                        <button type="button" className={btnGhost}>
+                          {de ? 'Verwalten' : 'Manage'}
+                        </button>
+                      )}
+                      <button type="button" className={btnGhost}>
+                        {de ? 'Clan-Shop' : 'Clan shop'}
+                      </button>
+                    </div>
+
+                    {/* join / leave: ONE clan per player, communities have no such limit */}
                     {(() => {
                       const inOtherClan = clan.kind === 'clan' && member.clan != null && member.clan.tag !== clan.tag
                       const requested = member.requests.includes(clan.tag)
@@ -744,8 +972,8 @@ export default function DevClans() {
                             type="button"
                             disabled={blocked}
                             onClick={() => (myRole ? leave(clan) : join(clan))}
-                            className="w-full rounded-xl py-3 text-sm font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
-                            style={{ backgroundColor: myRole ? '#b91c1c' : BLUE }}
+                            className={`${myRole ? btnGhost : btnPrimary} w-full ${myRole ? '!text-red-300' : ''}`}
+                            style={myRole ? undefined : { backgroundColor: BLUE }}
                           >
                             {label}
                           </button>
@@ -756,24 +984,36 @@ export default function DevClans() {
 
                     {/* leader tools: logo and banner (this is the new part) */}
                     {isLeader && (
-                      <Card className="p-4">
-                        <p className="text-xs font-bold uppercase tracking-wider text-zinc-200">{de ? 'Clan-Aussehen (nur für Leader)' : 'Clan look (leaders only)'}</p>
-                        <p className="mt-2 text-xs text-zinc-400">
+                      <Card className="space-y-3 p-5">
+                        <Label>{de ? 'Clan-Aussehen (nur für Leader)' : 'Clan look (leaders only)'}</Label>
+                        <p className="text-xs text-zinc-400">
                           {de ? 'Logo (quadratisch) und Banner (breit) wählen; direkt danach kannst du das Bild zoomen und verschieben. Das Banner liegt hinter dem Kürzel und dem Namen und, ausgeblendet, im Hintergrund des Clan-Fensters. Gespeichert wird nur in diesem Browser.' : 'Choose a logo (square) and a banner (wide); right after that you can zoom and move the picture. The banner sits behind the tag and the name and, faded out, in the background of the clan window. It is only saved in this browser.'}
                         </p>
-                        <div className="mt-3 flex flex-wrap items-center gap-3">
-                          <input ref={logoInput} type="file" accept="image/*" hidden onChange={(e) => {
+                        <div className="flex flex-wrap items-center gap-3">
+                          <input
+                            ref={logoInput}
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) => {
                               pick(e.target.files?.[0], 'logo')
                               e.target.value = ''
-                            }} />
-                          <input ref={bannerInput} type="file" accept="image/*" hidden onChange={(e) => {
+                            }}
+                          />
+                          <input
+                            ref={bannerInput}
+                            type="file"
+                            accept="image/*"
+                            hidden
+                            onChange={(e) => {
                               pick(e.target.files?.[0], 'banner')
                               e.target.value = ''
-                            }} />
-                          <button type="button" onClick={() => logoInput.current?.click()} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
+                            }}
+                          />
+                          <button type="button" onClick={() => logoInput.current?.click()} className={`${btnGhost} !py-2.5`}>
                             {de ? 'Logo wählen' : 'Choose logo'}
                           </button>
-                          <button type="button" onClick={() => bannerInput.current?.click()} className="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-bold uppercase tracking-wider text-white hover:bg-white/10">
+                          <button type="button" onClick={() => bannerInput.current?.click()} className={`${btnGhost} !py-2.5`}>
                             {de ? 'Banner wählen' : 'Choose banner'}
                           </button>
                           {custom && (
@@ -782,45 +1022,184 @@ export default function DevClans() {
                             </button>
                           )}
                         </div>
-                        {error && <p className="mt-2 text-xs text-amber-400">{error}</p>}
+                        {error && <p className="text-xs text-amber-400">{error}</p>}
                       </Card>
                     )}
                   </>
                 )}
 
+                {/* ── members / followers ── */}
                 {tab === 'members' && (
-                  <Card className="divide-y divide-white/10 overflow-hidden">
-                    {clan.roster.map((m) => (
-                      <div key={m.name} className="flex items-center gap-3 px-4 py-3 text-sm">
-                        <span className="flex-1 font-semibold text-white">{m.name}</span>
-                        <Pill tone={m.role === 'leader' ? 'blue' : m.role === 'officer' ? 'green' : 'gray'}>{roleLabel(m.role, clan.kind)}</Pill>
-                        <span className="w-24 text-right tabular-nums text-zinc-400">{fmtNum(m.wins)} {de ? 'Siege' : 'wins'}</span>
+                  <>
+                    {(isLeader || myRole === 'officer') && clan.kind === 'clan' && (
+                      <button type="button" className="flex w-full items-center gap-4 rounded-xl border border-amber-600/40 bg-amber-950/30 p-4 text-left hover:bg-amber-950/50">
+                        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-900/50 text-amber-400">
+                          <Icon d={ICON.userPlus} />
+                        </span>
+                        <span className="flex-1">
+                          <span className="block text-[15px] font-bold text-amber-400">{de ? 'Beitrittsanfragen' : 'Join Requests'}</span>
+                          <span className="block text-xs text-amber-200/70">{de ? '3 offene Anfragen' : '3 pending requests'}</span>
+                        </span>
+                        <span className="rounded-full border border-amber-600/60 bg-amber-900/40 px-3 py-1 text-xs font-bold text-amber-300">3</span>
+                        <Icon d={ICON.chevronRight} className="h-5 w-5 text-amber-400" />
+                      </button>
+                    )}
+                    <Card className="space-y-4 p-5">
+                      <div className="flex items-center justify-between">
+                        <Label>{clan.kind === 'community' ? 'Followers' : de ? 'Mitglieder' : 'Members'}</Label>
+                        <button type="button" onClick={() => setExpanded((v) => !v)} className="rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-300 hover:bg-white/10">
+                          {expanded ? (de ? 'Alle einklappen' : 'Collapse all') : de ? 'Alle ausklappen' : 'Expand all'}
+                        </button>
                       </div>
-                    ))}
-                    <p className="px-4 py-3 text-center text-xs text-zinc-500">{clan.kind === 'community' ? (de ? `Beispiel-Follower, in Wirklichkeit ${fmtNum(clan.members)}.` : `Sample followers, in reality ${fmtNum(clan.members)}.`) : de ? `Beispiel-Mitglieder, in Wirklichkeit ${fmtNum(clan.members)} von ${limit}.` : `Sample members, in reality ${fmtNum(clan.members)} of ${limit}.`}</p>
-                  </Card>
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="relative min-w-[12rem] flex-1">
+                          <Icon d={ICON.search} className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-500" />
+                          <input value={memberQuery} onChange={(e) => setMemberQuery(e.target.value)} placeholder={de ? 'Nach genauer ID, Benutzername oder Rolle suchen …' : 'Search by exact ID, username, or role...'} className={`${inputCls} border-white/10 pl-10`} />
+                        </div>
+                        <Label>{de ? 'Sortieren nach' : 'Sort by'}</Label>
+                        <select value={sortBy} onChange={(e) => setSortBy(e.target.value as typeof sortBy)} className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-white">
+                          <option value="role">{de ? 'Rolle' : 'Role'}</option>
+                          <option value="name">Name</option>
+                          <option value="wins">{de ? 'Siege' : 'Wins'}</option>
+                        </select>
+                        <button type="button" onClick={() => setSortDesc((v) => !v)} aria-label={de ? 'Reihenfolge umkehren' : 'Reverse order'} className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.04] text-zinc-300 hover:bg-white/10">
+                          <Icon d={ICON.sort} />
+                        </button>
+                      </div>
+                      <div className="space-y-3">
+                        {roster.map((m, i) => {
+                          const l = lossesOf(m)
+                          const pct = Math.round((m.wins / (m.wins + l)) * 100)
+                          return (
+                            <div key={m.name} className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
+                              <div className="flex items-center gap-3">
+                                <span className={`flex h-9 w-9 items-center justify-center rounded-full border ${m.role === 'leader' ? 'border-amber-600/50 bg-amber-900/30 text-amber-400' : m.role === 'officer' ? 'border-purple-500/40 bg-purple-900/30 text-purple-300' : 'border-white/10 bg-white/5 text-zinc-500'}`} title={roleLabel(m.role, clan.kind)}>
+                                  <Icon d={m.role === 'leader' ? ICON.crown : m.role === 'officer' ? ICON.shield : ICON.person} className="h-4 w-4" />
+                                </span>
+                                <PlayerName name={m.name} verified={i % 2 === 0} id={(hash(m.name) % 9000) + 1000} />
+                                <span className="ml-auto text-xs text-zinc-500">
+                                  {clan.kind === 'community' ? (de ? 'Follower seit ' : 'Follower since ') : de ? 'Mitglied seit ' : 'Member since '}
+                                  {SINCE[i % SINCE.length]}
+                                </span>
+                              </div>
+                              <div className="mt-2 flex items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                                <Icon d={expanded ? ICON.chevronDown : ICON.chevronRight} className="h-3.5 w-3.5" />
+                                Total
+                                <span className="flex h-6 flex-1 overflow-hidden rounded-md text-xs font-bold text-white">
+                                  <span className="flex items-center px-2" style={{ width: `${pct}%`, backgroundColor: BLUE }}>
+                                    {m.wins}W
+                                  </span>
+                                  <span className="flex flex-1 items-center justify-end bg-red-500 px-2">{l}L</span>
+                                </span>
+                                <span className="w-10 text-right text-sm text-green-400">{pct}%</span>
+                              </div>
+                              {expanded &&
+                                (['FFA', 'Team', 'Ranked'] as const).map((mode, k) => {
+                                  const w = Math.round(m.wins * [0.5, 0.3, 0.2][k])
+                                  const lo = Math.max(1, Math.round(l * [0.5, 0.3, 0.2][k]))
+                                  const p = Math.round((w / (w + lo)) * 100)
+                                  return (
+                                    <div key={mode} className="mt-1.5 flex items-center gap-3 pl-6 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                                      <span className="w-12">{mode}</span>
+                                      <span className="flex h-5 flex-1 overflow-hidden rounded text-[11px] font-bold text-white">
+                                        <span className="flex items-center px-2" style={{ width: `${p}%`, backgroundColor: BLUE }}>
+                                          {w}W
+                                        </span>
+                                        <span className="flex flex-1 items-center justify-end bg-red-500 px-2">{lo}L</span>
+                                      </span>
+                                      <span className="w-10 text-right text-green-400">{p}%</span>
+                                    </div>
+                                  )
+                                })}
+                            </div>
+                          )
+                        })}
+                        {roster.length === 0 && <p className="py-6 text-center text-sm text-zinc-500">{de ? 'Niemand gefunden.' : 'Nobody found.'}</p>}
+                        <p className="text-center text-xs text-zinc-500">
+                          {clan.kind === 'community' ? (de ? `Beispiel-Follower, in Wirklichkeit ${fmtNum(clan.members)}.` : `Sample followers, in reality ${fmtNum(clan.members)}.`) : de ? `Beispiel-Mitglieder, in Wirklichkeit ${fmtNum(clan.members)} von ${limit}.` : `Sample members, in reality ${fmtNum(clan.members)} of ${limit}.`}
+                        </p>
+                      </div>
+                    </Card>
+                  </>
                 )}
 
+                {/* ── game history ── */}
                 {tab === 'games' && (
-                  <Card className="divide-y divide-white/10 overflow-hidden text-sm">
-                    {[['Australia', 'Free for All', true], ['World', 'Team (2 teams)', true], ['Europe', 'Free for All', false], ['Iceland', 'Team (Trios)', true]].map(([map, mode, won], i) => (
-                      <div key={i} className="flex items-center gap-3 px-4 py-3">
-                        <span className="flex-1 text-white">{map as string}</span>
-                        <span className="text-zinc-400">{mode as string}</span>
-                        <Pill tone={won ? 'green' : 'red'}>{won ? (de ? 'Sieg' : 'Win') : de ? 'Niederlage' : 'Loss'}</Pill>
-                      </div>
-                    ))}
-                  </Card>
+                  <>
+                    <Segmented
+                      value={gameFilter}
+                      onChange={setGameFilter}
+                      items={[
+                        ['ALL', de ? 'Alle' : 'All'],
+                        ['FFA', 'FFA'],
+                        ['TEAM', 'Team'],
+                        ['HVN', 'HvN'],
+                        ['RANKED', 'Ranked'],
+                      ]}
+                    />
+                    <div className="flex items-center gap-4 text-[11px] font-bold uppercase tracking-widest text-zinc-400">
+                      <span className="h-px flex-1 bg-white/10" />
+                      {de ? 'Heute' : 'Today'}
+                      <span className="h-px flex-1 bg-white/10" />
+                    </div>
+                    <div className="grid gap-5 md:grid-cols-2">
+                      {GAMES.filter((g) => gameFilter === 'ALL' || g.mode === gameFilter).map((g, i) => (
+                        <GameCard key={i} g={g} de={de} names={clan.roster.slice(i % 3, (i % 3) + 1 + (g.result === 'win' ? 1 : 0)).map((m) => m.name)} />
+                      ))}
+                    </div>
+                  </>
                 )}
 
+                {/* ── donations ── */}
                 {tab === 'donations' && (
-                  <Card className="p-5 text-sm text-zinc-300">
-                    <p>
-                      {de ? 'Gespendet an den Clan: ' : 'Donated to the clan: '}
-                      <span className="font-bold text-orange-400">{fmtNum(clan.caps)}</span> {de ? 'Flaschendeckel' : 'caps'}
-                    </p>
-                    <p className="mt-2 text-xs text-zinc-500">{de ? 'Beispieldaten.' : 'Sample data.'}</p>
-                  </Card>
+                  <>
+                    <Segmented
+                      value={donTab}
+                      onChange={setDonTab}
+                      items={[
+                        ['recent', de ? 'Neueste' : 'Recent'],
+                        ['top', de ? 'Top-Spender' : 'Top donors'],
+                        ['payouts', de ? 'Auszahlungen' : 'Payouts'],
+                      ]}
+                    />
+                    <Segmented
+                      small
+                      value={donFilter}
+                      onChange={setDonFilter}
+                      items={[
+                        ['all', de ? 'Alle' : 'All'],
+                        [
+                          'caps',
+                          <>
+                            <Cap className="h-4 w-4" />
+                            Caps
+                          </>,
+                        ],
+                        [
+                          'plutonium',
+                          <>
+                            <Plutonium className="h-4 w-4" />
+                            Plutonium
+                          </>,
+                        ],
+                      ]}
+                    />
+                    <div className="space-y-3">
+                      {donationRows.map((d, i) => (
+                        <div key={i} className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-5 py-3.5">
+                          <div>
+                            {donTab === 'payouts' ? <span className="text-[15px] font-bold text-zinc-200">{d.name}</span> : <PlayerName name={d.name} verified={d.verified} id={d.id} />}
+                            <p className="mt-0.5 text-[11px] text-zinc-500">{donTab === 'top' ? (de ? 'Gesamt' : 'Total') : d.date}</p>
+                          </div>
+                          <span className={`flex items-center gap-2 text-[15px] font-bold ${d.kind === 'caps' ? 'text-orange-400' : 'text-emerald-400'}`}>
+                            {d.kind === 'caps' ? <Cap className="h-4 w-4" /> : <Plutonium className="h-4 w-4" />}
+                            {fmtNum(d.amount)}
+                          </span>
+                        </div>
+                      ))}
+                      <p className="pt-1 text-center text-xs text-zinc-500">{de ? 'Beispieldaten.' : 'Sample data.'}</p>
+                    </div>
+                  </>
                 )}
               </div>
             </>
@@ -829,23 +1208,22 @@ export default function DevClans() {
       </main>
 
       {/* OpenFront footer */}
-      <footer className="relative z-10 flex h-20 shrink-0 items-center gap-6 border-t border-black/60 bg-[#14161b]/95 px-4 text-xs text-zinc-400">
+      <footer className="relative z-10 flex h-24 shrink-0 items-center border-t border-black/60 bg-[#14161b]/95 px-4 text-xs text-zinc-400">
         <div className="mx-auto flex w-full max-w-6xl items-center">
           <div className="flex-1 text-center">
-            <div className="mb-1 flex justify-center gap-5 text-zinc-300" aria-hidden>
-              {['M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.7.4-1.1.6-1.4-2.2-.3-4.6-1.1-4.6-5 0-1.100.4-2 1-2.700-.1-.3-.4-1.300.1-2.700 0 0 .8-.3 2.700 1a9.300 9.300 0 0 1 5 0c1.900-1.300 2.700-1 2.700-1 .5 1.400.2 2.400.1 2.700.6.7 1 1.600 1 2.700 0 3.900-2.400 4.700-4.600 5 .4.3.7.9.7 1.900v2.800c0 .3.2.6.7.5A10 10 0 0 0 12 2z', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20z', 'M5 5c2-1 4-1.400 7-1.400S17 4 19 5c1.500 2.500 2.300 5.200 2.500 8-1.500 1.300-3 2-4.500 2.500l-1-1.800c.6-.2 1.100-.5 1.600-.8-1.800.8-3.500 1.200-5.600 1.200s-3.800-.4-5.600-1.200c.5.300 1 .6 1.600.8L7 15.500C5.500 15 4 14.300 2.500 13c.2-2.800 1-5.500 2.500-8z'].map((d, i) => (
-                <svg key={i} viewBox="0 0 24 24" className="h-7 w-7" fill="currentColor">
-                  <path d={d} />
-                </svg>
+            <div className="mb-2 flex justify-center gap-5" aria-hidden>
+              {[`${CDN}icons/github-mark-white.16da1100d39f.svg`, IMG('DiscordLogo.c45c2e686605.svg'), `${CDN}icons/wiki-logo.855712999035.svg`].map((src) => (
+                <img key={src} src={src} alt="" className="h-7 w-7 object-contain" />
               ))}
             </div>
             Terms of Service · © OpenFront™ and Contributors · Privacy Policy
           </div>
-          <div className="hidden items-center gap-4 rounded-md border border-white/10 bg-[#1c2230] px-4 py-2 md:flex">
-            <span className="text-sm font-black" style={{ color: BLUE_LIGHT, fontFamily: "'Silkscreen', monospace" }}>&gt;OPENFRONT&lt;</span>
+          <div className="hidden items-center gap-4 rounded-md border border-white/10 bg-[#1c2230] px-4 py-2.5 md:flex">
+            <img src={LOGO} alt="" className="h-5" />
             <span className="text-sm text-zinc-200">Buy OpenFront on Steam</span>
             <span className="rounded bg-green-600 px-3 py-1.5 text-xs font-bold text-white">Buy on Steam</span>
           </div>
+          <img src={`${CDN}flags/de.bb27a8d89ae6.svg`} alt="" className="ml-4 hidden h-7 w-10 rounded object-cover md:block" />
         </div>
       </footer>
 

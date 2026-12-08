@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CLAN_LIMIT, DEMO_CLANS, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
+import { CLAN_LIMIT, DEMO_CLANS, LOOK_COST, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 
 // Prototype for OpenFront's clan system (profile menu > Development > Clan & Community). The whole page imitates the OpenFront web client 1:1 (background,
@@ -33,12 +33,13 @@ type Customs = Record<string, Custom>
 type View = 'map' | 'mine' | 'browse'
 type Role = 'leader' | 'officer' | 'member'
 /** The viewer in the demo: ONE clan at most (rule for the real system), any number of communities. */
-type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[] }
+type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[]; /** communities the viewer owns */ leads: string[] }
 const MEMBER_STORE = 'cyn:demo-membership'
 const CREATED_STORE = 'cyn:demo-created'
 const STATE_STORE = 'cyn:demo-clanstate'
 /** What a leader changed on a clan in the demo: bought member slots and the Plutonium spent / donated. */
-type ClanState = Record<string, { slots?: number; plutonium?: number }>
+type ClanState = Record<string, ClanPatch>
+type ClanPatch = { slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
 function readState(): ClanState {
   try {
     const v = JSON.parse(localStorage.getItem(STATE_STORE) ?? '{}')
@@ -61,11 +62,11 @@ function readCreated(): DemoClan[] {
     return []
   }
 }
-const DEFAULT_MEMBERSHIP: Membership = { clan: { tag: 'CYN', role: 'leader' }, communities: ['UN', 'ROYS'], requests: [] }
+const DEFAULT_MEMBERSHIP: Membership = { clan: { tag: 'CYN', role: 'leader' }, communities: ['UN', 'ROYS', 'GER'], requests: [], leads: ['GER'] }
 function readMembership(): Membership {
   try {
     const m = JSON.parse(localStorage.getItem(MEMBER_STORE) ?? 'null') as Membership | null
-    if (m && Array.isArray(m.communities) && Array.isArray(m.requests)) return m
+    if (m && Array.isArray(m.communities) && Array.isArray(m.requests)) return { ...m, leads: Array.isArray(m.leads) ? m.leads : DEFAULT_MEMBERSHIP.leads }
   } catch {
     /* fall through */
   }
@@ -453,27 +454,78 @@ function CreateClanDialog({ de, taken, currentClan, onCreate, onCancel }: { de: 
   )
 }
 
-/** "Manage": the member slots. A clan starts with 10; the leader buys +10 for 100 Plutonium each, up to 100. */
-function ManageClanDialog({ de, clan, slots, plutonium, isLeader, onClose, onUpgrade }: { de: boolean; clan: DemoClan; slots: number; plutonium: number; isLeader: boolean; onClose: () => void; onUpgrade: () => void }) {
-  const atMax = slots >= CLAN_LIMIT
-  const affordable = plutonium >= UPGRADE_COST
-  const can = isLeader && !atMax && affordable
+/** "Manage": member slots (clans), logo and banner (unlocked once for 100 Plutonium each), channel links (communities). */
+function ManageDialog({ de, clan, slots, plutonium, isLeader, logoUnlocked, bannerUnlocked, hasCustom, channels, error, onClose, onUpgrade, onUnlock, onPick, onResetLook, onSaveChannels }: {
+  de: boolean
+  clan: DemoClan
+  slots: number | null
+  plutonium: number
+  isLeader: boolean
+  logoUnlocked: boolean
+  bannerUnlocked: boolean
+  hasCustom: boolean
+  channels?: { youtube?: string; twitch?: string }
+  error: string | null
+  onClose: () => void
+  onUpgrade: () => void
+  onUnlock: (what: 'logo' | 'banner') => void
+  onPick: (what: 'logo' | 'banner') => void
+  onResetLook: () => void
+  onSaveChannels: (c: { youtube?: string; twitch?: string }) => void
+}) {
+  const isClan = clan.kind === 'clan'
+  const atMax = (slots ?? 0) >= CLAN_LIMIT
+  const canBuy = (cost: number) => isLeader && plutonium >= cost
+  const [yt, setYt] = useState(channels?.youtube ?? '')
+  const [tw, setTw] = useState(channels?.twitch ?? '')
+  const urlOk = (v: string) => v.trim() === '' || /^https:\/\/\S+$/.test(v.trim())
+  const linksOk = urlOk(yt) && urlOk(tw)
+  const buyLabel = (cost: number) => (
+    <>
+      {de ? 'Freischalten für' : 'Unlock for'} {cost}
+      <Plutonium className="h-5 w-5" />
+    </>
+  )
+  const lookRow = (what: 'logo' | 'banner', unlocked: boolean) => (
+    <div className="flex items-center justify-between gap-3">
+      <Label>{what === 'logo' ? 'Logo' : 'Banner'}</Label>
+      {unlocked ? (
+        <button type="button" onClick={() => onPick(what)} className={`${btnGhost} !py-2.5`}>
+          {what === 'logo' ? (de ? 'Logo wählen' : 'Choose logo') : de ? 'Banner wählen' : 'Choose banner'}
+        </button>
+      ) : (
+        <button type="button" disabled={!canBuy(LOOK_COST)} onClick={() => onUnlock(what)} className={`${btnPrimary} flex items-center gap-2 !py-2.5`} style={{ backgroundColor: BLUE }}>
+          {buyLabel(LOOK_COST)}
+        </button>
+      )}
+    </div>
+  )
   return (
-    <Dialog title={de ? 'Clan verwalten' : 'Manage clan'} onClose={onClose} label={de ? 'Clan verwalten' : 'Manage clan'}>
+    <Dialog title={isClan ? (de ? 'Clan verwalten' : 'Manage clan') : de ? 'Community verwalten' : 'Manage community'} onClose={onClose} label="Manage">
       <div className="space-y-5">
-        <Card className="space-y-3 p-5">
-          <Label>{de ? 'Mitglieder-Plätze' : 'Member slots'}</Label>
-          <p className="text-2xl font-bold text-white">
-            {fmtNum(clan.members)} <span className="text-base font-semibold text-zinc-400">/ {slots}</span>
-          </p>
-          <div className="h-3 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={CLAN_LIMIT} aria-valuenow={slots}>
-            <div className="h-full rounded-full" style={{ width: `${(slots / CLAN_LIMIT) * 100}%`, backgroundColor: BLUE }} />
-          </div>
-        </Card>
+        {isClan && slots != null && (
+          <Card className="space-y-3 p-5">
+            <Label>{de ? 'Mitglieder-Plätze' : 'Member slots'}</Label>
+            <p className="text-2xl font-bold text-white">
+              {fmtNum(clan.members)} <span className="text-base font-semibold text-zinc-400">/ {slots}</span>
+            </p>
+            <div className="h-3 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={CLAN_LIMIT} aria-valuenow={slots}>
+              <div className="h-full rounded-full" style={{ width: `${(slots / CLAN_LIMIT) * 100}%`, backgroundColor: BLUE }} />
+            </div>
+            <button type="button" disabled={atMax || !canBuy(UPGRADE_COST)} onClick={onUpgrade} className={`${btnPrimary} flex w-full items-center justify-center gap-2`} style={{ backgroundColor: BLUE }}>
+              {atMax ? (de ? `Maximum erreicht (${CLAN_LIMIT} Plätze)` : `Maximum reached (${CLAN_LIMIT} slots)`) : (
+                <>
+                  {de ? `+${SLOT_STEP} Plätze für ${UPGRADE_COST}` : `+${SLOT_STEP} slots for ${UPGRADE_COST}`}
+                  <Plutonium className="h-5 w-5" />
+                </>
+              )}
+            </button>
+          </Card>
+        )}
 
         <Card className="flex items-center justify-between gap-4 p-5">
           <div>
-            <Label>{de ? 'Plutonium des Clans' : 'Clan Plutonium'}</Label>
+            <Label>{isClan ? (de ? 'Plutonium des Clans' : 'Clan Plutonium') : de ? 'Plutonium der Community' : 'Community Plutonium'}</Label>
             <p className="mt-1 flex items-center gap-2 text-xl font-bold text-emerald-400">
               <Plutonium className="h-5 w-5" />
               {fmtNum(plutonium)}
@@ -481,16 +533,34 @@ function ManageClanDialog({ de, clan, slots, plutonium, isLeader, onClose, onUpg
           </div>
         </Card>
 
-        <button type="button" disabled={!can} onClick={onUpgrade} className={`${btnPrimary} flex w-full items-center justify-center gap-2`} style={{ backgroundColor: BLUE }}>
-          {atMax ? (de ? `Maximum erreicht (${CLAN_LIMIT} Plätze)` : `Maximum reached (${CLAN_LIMIT} slots)`) : (
-            <>
-              {de ? `+${SLOT_STEP} Plätze für ${UPGRADE_COST}` : `+${SLOT_STEP} slots for ${UPGRADE_COST}`}
-              <Plutonium className="h-5 w-5" />
-            </>
-          )}
-        </button>
-        {!isLeader && <p className="text-center text-xs text-amber-400">{de ? 'Nur der Leader kann Plätze kaufen.' : 'Only the leader can buy slots.'}</p>}
-        {isLeader && !atMax && !affordable && <p className="text-center text-xs text-amber-400">{de ? `Es fehlen ${UPGRADE_COST - plutonium} Plutonium.` : `${UPGRADE_COST - plutonium} Plutonium missing.`}</p>}
+        {isLeader && (
+          <Card className="space-y-4 p-5">
+            {lookRow('logo', logoUnlocked)}
+            {lookRow('banner', bannerUnlocked)}
+            {hasCustom && (
+              <button type="button" onClick={onResetLook} className="text-xs font-bold uppercase tracking-wider text-red-400 hover:underline">
+                {de ? 'Zurücksetzen' : 'Reset'}
+              </button>
+            )}
+            {error && <p className="text-xs text-amber-400">{error}</p>}
+          </Card>
+        )}
+
+        {isLeader && !isClan && (
+          <Card className="space-y-3 p-5">
+            <label className="block space-y-2">
+              <Label>YouTube</Label>
+              <input value={yt} onChange={(e) => setYt(e.target.value)} placeholder="https://www.youtube.com/@…" className={`${inputCls} ${urlOk(yt) ? 'border-white/10' : 'border-red-500/70'}`} />
+            </label>
+            <label className="block space-y-2">
+              <Label>Twitch</Label>
+              <input value={tw} onChange={(e) => setTw(e.target.value)} placeholder="https://www.twitch.tv/…" className={`${inputCls} ${urlOk(tw) ? 'border-white/10' : 'border-red-500/70'}`} />
+            </label>
+            <button type="button" disabled={!linksOk} onClick={() => onSaveChannels({ youtube: yt.trim() || undefined, twitch: tw.trim() || undefined })} className={`${btnPrimary} w-full`} style={{ backgroundColor: BLUE }}>
+              {de ? 'Speichern' : 'Save'}
+            </button>
+          </Card>
+        )}
       </div>
     </Dialog>
   )
@@ -683,14 +753,15 @@ export default function DevClans() {
     return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q))).sort((a, b) => b.members - a.members)
   }, [allClans, section, view, query, member])
 
-  const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.communities.includes(c.tag) ? 'member' : null)
+  const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.leads.includes(c.tag) ? 'leader' : member.communities.includes(c.tag) ? 'member' : null)
   /** Clans have members; communities have followers (and an owner and moderators). */
   const roleLabel = (r: Role, kind: ClanKind) =>
     kind === 'community' ? (r === 'leader' ? (de ? 'Inhaber' : 'Owner') : r === 'officer' ? 'Moderator' : 'Follower') : r === 'leader' ? 'Leader' : r === 'officer' ? (de ? 'Offizier' : 'Officer') : de ? 'Mitglied' : 'Member'
   /** Member slots of a clan (communities have none) and the current Plutonium balance (sample value + what was donated / spent in the demo). */
   const slotsOf = (c: DemoClan) => (c.kind === 'clan' ? clanState[c.tag]?.slots ?? c.slots ?? CLAN_LIMIT : null)
+  const channelsOf = (c: DemoClan) => clanState[c.tag]?.channels ?? c.channels
   const plutoniumOf = (c: DemoClan) => c.plutonium + (clanState[c.tag]?.plutonium ?? 0)
-  const patchState = (t: string, f: (cur: { slots?: number; plutonium?: number }) => { slots?: number; plutonium?: number }) => setClanState((p) => ({ ...p, [t]: f(p[t] ?? {}) }))
+  const patchState = (t: string, f: (cur: ClanPatch) => ClanPatch) => setClanState((p) => ({ ...p, [t]: f(p[t] ?? {}) }))
   const countWord = (kind: ClanKind) => (kind === 'community' ? 'followers' : 'members')
 
   /** Joining. A player can be in ONE clan only; communities can be followed without limit. */
@@ -702,7 +773,7 @@ export default function DevClans() {
       return c.kind === 'clan' ? { ...m, clan: { tag: c.tag, role: 'member' } } : { ...m, communities: [...m.communities, c.tag] }
     })
   }
-  const leave = (c: DemoClan) => setMember((m) => (c.kind === 'clan' ? { ...m, clan: null } : { ...m, communities: m.communities.filter((t) => t !== c.tag) }))
+  const leave = (c: DemoClan) => setMember((m) => (c.kind === 'clan' ? { ...m, clan: null } : { ...m, communities: m.communities.filter((t) => t !== c.tag), leads: m.leads.filter((t) => t !== c.tag) }))
 
   const setCustom = (t: string, patch: Custom | null) =>
     setCustoms((prev) => {
@@ -932,7 +1003,7 @@ export default function DevClans() {
                         </span>
                         <span className="relative flex shrink-0 items-center gap-2">
                           {c.boosted && !role && <Pill tone="blue">{de ? 'Geboostet' : 'Boosted'}</Pill>}
-                          {c.kind === 'community' ? <Pill tone={role ? 'blue' : 'gray'}>{role ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following'}</Pill> : role ? <Pill tone={role === 'leader' ? 'gold' : 'blue'}>{roleLabel(role, c.kind)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
+                          {c.kind === 'community' ? <Pill tone={role === 'leader' ? 'gold' : role ? 'blue' : 'gray'}>{role === 'leader' ? roleLabel(role, c.kind) : role ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following'}</Pill> : role ? <Pill tone={role === 'leader' ? 'gold' : 'blue'}>{roleLabel(role, c.kind)}</Pill> : member.requests.includes(c.tag) ? <Pill tone="gray">{de ? 'Angefragt' : 'Requested'}</Pill> : isFull ? <Pill tone="red">{de ? 'Voll' : 'Full'}</Pill> : c.open ? <Pill tone="green">{de ? 'Offen' : 'Open'}</Pill> : <Pill tone="red">{de ? 'Nur auf Einladung' : 'Invite only'}</Pill>}
                           <Icon d={ICON.chevronRight} className="h-5 w-5 text-zinc-400 group-hover:text-white" />
                         </span>
                       </button>
@@ -979,16 +1050,18 @@ export default function DevClans() {
                 {tab === 'overview' && (
                   <>
                     {/* YouTuber / streamer of a community  */}
-                    {clan.channels && (
+                    {(channelsOf(clan)?.youtube || channelsOf(clan)?.twitch) && (
                       <div className="grid gap-4 sm:grid-cols-2">
-                        <a href={clan.channels.youtube} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#e62117' }}>
+                        {channelsOf(clan)?.youtube && (
+                        <a href={channelsOf(clan)!.youtube} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#e62117' }}>
                           <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
                             <path fill="currentColor" d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2C.5 9.1.5 12 .5 12s0 2.9.5 4.8a3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1c.5-1.9.5-4.8.5-4.8s0-2.9-.5-4.8zM9.8 15.2V8.8l5.8 3.2z" />
                           </svg>
                           YouTube
                         </a>
-                        {clan.channels.twitch && (
-                        <a href={clan.channels.twitch} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#9146ff' }}>
+                        )}
+                        {channelsOf(clan)?.twitch && (
+                        <a href={channelsOf(clan)!.twitch} target="_blank" rel="noopener noreferrer" className={`${btnPrimary} flex items-center justify-center gap-2.5`} style={{ backgroundColor: '#9146ff' }}>
                           <svg viewBox="0 0 24 24" className="h-5 w-5" aria-hidden>
                             <path fill="currentColor" d="M4 2 2.5 6.5v13.7h5V23h2.8l2.8-2.8h4.2L21.5 15V2zm15.6 11.5-3 3h-4.8l-2.5 2.5v-2.5H6.4V3.9h13.2zM16.5 7.2h-1.8v5h1.8zm-4.8 0H9.9v5h1.8z" />
                           </svg>
@@ -1011,7 +1084,7 @@ export default function DevClans() {
                           </Card>
                           <Card className="p-5 text-center">
                             <Label>Status</Label>
-                            <p className="mt-2 text-xl font-bold text-white">{clan.kind === 'community' ? (myRole ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following') : full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
+                            <p className="mt-2 text-xl font-bold text-white">{clan.kind === 'community' ? (myRole === 'leader' ? roleLabel(myRole, clan.kind) : myRole ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following') : full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
                           </Card>
                         </div>
                       </div>
@@ -1094,47 +1167,6 @@ export default function DevClans() {
                         </div>
                       )
                     })()}
-
-                    {/* leader tools: logo and banner (this is the new part) */}
-                    {isLeader && (
-                      <Card className="space-y-3 p-5">
-                        <Label>{de ? 'Clan-Aussehen (nur für Leader)' : 'Clan look (leaders only)'}</Label>
-                        <div className="flex flex-wrap items-center gap-3">
-                          <input
-                            ref={logoInput}
-                            type="file"
-                            accept="image/*"
-                            hidden
-                            onChange={(e) => {
-                              pick(e.target.files?.[0], 'logo')
-                              e.target.value = ''
-                            }}
-                          />
-                          <input
-                            ref={bannerInput}
-                            type="file"
-                            accept="image/*"
-                            hidden
-                            onChange={(e) => {
-                              pick(e.target.files?.[0], 'banner')
-                              e.target.value = ''
-                            }}
-                          />
-                          <button type="button" onClick={() => logoInput.current?.click()} className={`${btnGhost} !py-2.5`}>
-                            {de ? 'Logo wählen' : 'Choose logo'}
-                          </button>
-                          <button type="button" onClick={() => bannerInput.current?.click()} className={`${btnGhost} !py-2.5`}>
-                            {de ? 'Banner wählen' : 'Choose banner'}
-                          </button>
-                          {custom && (
-                            <button type="button" onClick={() => setCustom(clan.tag, null)} className="text-xs font-bold uppercase tracking-wider text-red-400 hover:underline">
-                              {de ? 'Zurücksetzen' : 'Reset'}
-                            </button>
-                          )}
-                        </div>
-                        {error && <p className="text-xs text-amber-400">{error}</p>}
-                      </Card>
-                    )}
                   </>
                 )}
 
@@ -1348,15 +1380,44 @@ export default function DevClans() {
         />
       )}
 
-      {managing && clan && clan.kind === 'clan' && (
-        <ManageClanDialog
+      <input
+        ref={logoInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          pick(e.target.files?.[0], 'logo')
+          e.target.value = ''
+        }}
+      />
+      <input
+        ref={bannerInput}
+        type="file"
+        accept="image/*"
+        hidden
+        onChange={(e) => {
+          pick(e.target.files?.[0], 'banner')
+          e.target.value = ''
+        }}
+      />
+      {managing && clan && (
+        <ManageDialog
           de={de}
           clan={clan}
-          slots={slotsOf(clan) ?? CLAN_LIMIT}
+          slots={slotsOf(clan)}
           plutonium={plutoniumOf(clan)}
           isLeader={isLeader}
+          logoUnlocked={!!clanState[clan.tag]?.logoUnlocked}
+          bannerUnlocked={!!clanState[clan.tag]?.bannerUnlocked}
+          hasCustom={!!custom}
+          channels={channelsOf(clan)}
+          error={error}
           onClose={() => setManaging(false)}
-          onUpgrade={() => patchState(clan.tag, (cur) => ({ slots: Math.min(CLAN_LIMIT, (slotsOf(clan) ?? CLAN_LIMIT) + SLOT_STEP), plutonium: (cur.plutonium ?? 0) - UPGRADE_COST }))}
+          onUpgrade={() => patchState(clan.tag, (cur) => ({ ...cur, slots: Math.min(CLAN_LIMIT, (slotsOf(clan) ?? CLAN_LIMIT) + SLOT_STEP), plutonium: (cur.plutonium ?? 0) - UPGRADE_COST }))}
+          onUnlock={(what) => patchState(clan.tag, (cur) => ({ ...cur, [what === 'logo' ? 'logoUnlocked' : 'bannerUnlocked']: true, plutonium: (cur.plutonium ?? 0) - LOOK_COST }))}
+          onPick={(what) => (what === 'logo' ? logoInput : bannerInput).current?.click()}
+          onResetLook={() => setCustom(clan.tag, null)}
+          onSaveChannels={(ch) => patchState(clan.tag, (cur) => ({ ...cur, channels: ch }))}
         />
       )}
 

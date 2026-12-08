@@ -677,6 +677,7 @@ export default function DevClans() {
   const [customsLoaded, setCustomsLoaded] = useState(false)
   const [editing, setEditing] = useState<{ what: 'logo' | 'banner'; src: string } | null>(null)
   const [gameFilter, setGameFilter] = useState<'ALL' | Game['mode']>('ALL')
+  const [gameQuery, setGameQuery] = useState('')
   const [donTab, setDonTab] = useState<'recent' | 'top' | 'payouts'>('recent')
   const [donFilter, setDonFilter] = useState<'all' | 'caps' | 'plutonium'>('all')
   const [commFilter, setCommFilter] = useState<'all' | 'nation' | 'creator'>('all')
@@ -1322,16 +1323,34 @@ export default function DevClans() {
                         ['RANKED', 'Ranked'],
                       ]}
                     />
+                    <div className="relative">
+                      <Icon d={ICON.search} className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-500" />
+                      <input
+                        value={gameQuery}
+                        onChange={(e) => setGameQuery(e.target.value)}
+                        placeholder={de ? 'Nach Spieler oder Map suchen …' : 'Search by player or map …'}
+                        className={`${inputCls} border-white/10 !py-3.5 pl-12`}
+                        style={{ ['--tw-ring-color' as string]: BLUE }}
+                      />
+                    </div>
                     <div className="flex items-center gap-4 text-[11px] font-bold uppercase tracking-widest text-zinc-400">
                       <span className="h-px flex-1 bg-white/10" />
                       {de ? 'Heute' : 'Today'}
                       <span className="h-px flex-1 bg-white/10" />
                     </div>
-                    <div className="grid gap-5 md:grid-cols-2">
-                      {GAMES.filter((g) => gameFilter === 'ALL' || g.mode === gameFilter).map((g, i) => (
-                        <GameCard key={i} g={g} de={de} names={clan.roster.slice(i % 3, (i % 3) + 1 + (g.result === 'win' ? 1 : 0)).map((m) => m.name)} />
-                      ))}
-                    </div>
+                    {(() => {
+                      const q = gameQuery.trim().toLowerCase()
+                      const shown = GAMES.map((g, i) => ({ g, i, names: Array.from({ length: Math.min(clan.roster.length, 1 + (g.result === 'win' ? 1 : 0) + (i % 2)) }, (_, k) => clan.roster[(i + k) % clan.roster.length].name) })).filter(({ g, names }) => (gameFilter === 'ALL' || g.mode === gameFilter) && (!q || g.map.toLowerCase().includes(q) || names.some((n) => n.toLowerCase().includes(q))))
+                      return shown.length === 0 ? (
+                        <p className="py-10 text-center text-sm text-zinc-500">{de ? 'Nichts gefunden.' : 'Nothing found.'}</p>
+                      ) : (
+                        <div className="grid gap-5 md:grid-cols-2">
+                          {shown.map(({ g, i, names }) => (
+                            <GameCard key={i} g={g} de={de} names={names} />
+                          ))}
+                        </div>
+                      )
+                    })()}
                   </>
                 )}
 

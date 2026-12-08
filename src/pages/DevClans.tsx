@@ -1260,6 +1260,16 @@ export default function DevClans() {
     return sortDesc ? rows.reverse() : rows
   }, [clan, memberQuery, sortBy, sortDesc])
 
+  // ── hall of fame: members who are on the OpenFront leaderboard (sample ranks, the better the wins the higher the rank) ──
+  const fame = useMemo(() => {
+    if (!clan) return []
+    return clan.roster
+      .map((m) => ({ name: m.name, id: (hash(m.name) % 9000) + 1000, rank: Math.max(1, Math.round(40000 / (m.wins + 20))) }))
+      .filter((f) => f.rank <= 150)
+      .sort((a, b) => a.rank - b.rank)
+      .slice(0, 5)
+  }, [clan])
+
   // ── donations tab ──
   type Donation = { name: string; id: number; verified: boolean; date: string; amount: number; kind: 'caps' | 'plutonium' }
   const donations = useMemo<Donation[]>(() => {
@@ -1562,9 +1572,25 @@ export default function DevClans() {
                           </Card>
                           <Card className="p-5 text-center">
                             <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
-                            <p className="mt-2 text-xl font-bold text-amber-300">{taxLabel(taxOf(clan), de)}</p>
+                            <p className="mt-2 text-base font-bold leading-snug text-amber-300">{taxLabel(taxOf(clan), de)}</p>
                           </Card>
                         </div>
+                        {fame.length > 0 && (
+                          <Card className="space-y-3 p-5">
+                            <Label>Hall of Fame</Label>
+                            <ul className="space-y-2">
+                              {fame.map((f) => (
+                                <li key={f.name} className="flex items-center justify-between gap-3">
+                                  <span className="flex items-center gap-2.5">
+                                    <Icon d={ICON.crown} className={`h-4 w-4 ${f.rank <= 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
+                                    <PlayerName name={f.name} verified={false} id={f.id} />
+                                  </span>
+                                  <span className="text-sm font-bold text-zinc-200">#{f.rank} {de ? 'Rangliste' : 'Leaderboard'}</span>
+                                </li>
+                              ))}
+                            </ul>
+                          </Card>
+                        )}
                         {clan.kind === 'clan' && rulesOf(clan).length > 0 && (
                           <Card className="space-y-3 p-5">
                             <Label>{de ? 'Regeln' : 'Rules'}</Label>

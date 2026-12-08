@@ -1392,9 +1392,7 @@ export default function DevClans() {
                               <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
-                            <span className="font-semibold text-sky-300" title={de ? 'Elo: Stärke-Wertung aus Ranked-Spielen, höher = stärker' : 'Elo: skill rating from ranked games, higher = stronger'}>
-                              Elo {fmtNum(c.elo ?? START_ELO)}
-                            </span>
+                            <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>
                             <span className="text-amber-300/90">
                               {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
                               {taxLabel(taxOf(c), de)}
@@ -1488,7 +1486,6 @@ export default function DevClans() {
                           <Card className="p-5 text-center">
                             <Label>Elo</Label>
                             <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
-                            <p className="mt-1 text-[11px] leading-tight text-zinc-500">{de ? 'Stärke-Wertung aus Ranked-Spielen' : 'Skill rating from ranked games'}</p>
                           </Card>
                           <Card className="p-5 text-center">
                             <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>

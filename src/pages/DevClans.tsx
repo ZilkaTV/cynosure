@@ -912,6 +912,9 @@ export default function DevClans() {
                         <span className="relative">
                           <Logo c={c} custom={cu} size={54} />
                         </span>
+                        <span className="relative">
+                          <TagChip c={c} custom={cu} />
+                        </span>
                         <span className="relative min-w-0 flex-1">
                           <span className="block truncate text-lg font-semibold text-white">{c.name}</span>
                           <span className="mt-1 flex flex-wrap items-center gap-x-4 text-xs text-zinc-400">

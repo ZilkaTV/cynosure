@@ -2080,8 +2080,12 @@ export default function DevClans() {
                       let items: FameItem[]
                       if (shownFame === 'clan') {
                         // the Elo the clan earned above the start value, split between the players by their wins (sample numbers, the parts add up to the clan's Elo)
-                        const total = Math.round(Math.max(0, (clan.elo ?? START_ELO) - START_ELO) * PERIOD_SHARE[famePeriod])
-                        const weight = clan.roster.map((m) => m.wins + 1)
+                        // (a clan below the start Elo lost Elo: the parts are negative, split the other way round so the weaker players lose less)
+                        const raw = Math.round(((clan.elo ?? START_ELO) - START_ELO) * PERIOD_SHARE[famePeriod])
+                        const sign = raw < 0 ? -1 : 1
+                        const total = Math.abs(raw)
+                        const maxWins = Math.max(...clan.roster.map((m) => m.wins))
+                        const weight = clan.roster.map((m) => (sign < 0 ? maxWins - m.wins + 1 : m.wins + 1))
                         const sum = weight.reduce((x, y) => x + y, 0)
                         const parts = weight.map((w) => Math.floor((total * w) / sum))
                         let left = total - parts.reduce((x, y) => x + y, 0)
@@ -2090,10 +2094,11 @@ export default function DevClans() {
                           parts[i] += 1
                           left -= 1
                         }
+                        if (sign < 0) parts.forEach((p, i) => (parts[i] = -p))
                         items = clan.roster
                           .map((m, i) => ({ name: m.name, id: (hash(m.name) % 9000) + 1000, own: isOwn(m.name), elo: parts[i] }))
                           .sort((x, y) => y.elo - x.elo || x.name.localeCompare(y.name))
-                          .map((r, i) => ({ name: r.name, id: r.id, num: i + 1, own: r.own, value: <span className="text-sky-300">+{fmtNum(r.elo)} Elo</span> }))
+                          .map((r, i) => ({ name: r.name, id: r.id, num: i + 1, own: r.own, value: <span className={r.elo < 0 ? 'text-red-400' : 'text-sky-300'}>{r.elo < 0 ? '−' : '+'}{fmtNum(Math.abs(r.elo))} Elo</span> }))
                       } else {
                         // OpenFront leaderboard rank of every player (only players on the leaderboard count, you are always shown)
                         items = clan.roster

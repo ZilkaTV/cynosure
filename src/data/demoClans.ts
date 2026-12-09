@@ -50,7 +50,7 @@ export interface DemoClan {
 export const BOOST_MAX = 5
 export const CLAN_LIMIT = 100
 /** A new clan starts with this Elo. */
-export const START_ELO = 1000
+export const START_ELO = 1500
 export const SLOT_START = 10
 export const SLOT_STEP = 10
 export const UPGRADE_COST = 100

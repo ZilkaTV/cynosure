@@ -67,6 +67,43 @@ function readChats(): Record<string, ChatMsg[]> {
     return {}
   }
 }
+const LOG_STORE = 'cyn:demo-logs'
+/** The clan log: who joined, who left and every rank change inside the clan. */
+type LogKind = 'created' | 'join' | 'leave' | 'promote' | 'demote'
+type LogEntry = { kind: LogKind; name: string; by?: string; from?: Role; to?: Role; at: number }
+function readLogs(): Record<string, LogEntry[]> {
+  try {
+    const v = JSON.parse(localStorage.getItem(LOG_STORE) ?? '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, LogEntry[]>) : {}
+  } catch {
+    return {}
+  }
+}
+const logDate = (ts: number) => {
+  const d = new Date(ts)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getDate()}.${d.getMonth() + 1}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+/** Sample history of a clan (made up from its roster): joins, a few who left, and the officers who were promoted. */
+function seedLog(c: DemoClan): LogEntry[] {
+  if (c.members <= 1 && c.roster.every((m) => m.wins === 0)) return [] // a new clan has no history
+  const base = new Date(2026, 11, 8, 20, 0).getTime()
+  const leader = c.roster.find((m) => m.role === 'leader')?.name ?? 'Leader'
+  const out: LogEntry[] = []
+  c.roster.forEach((m, i) => {
+    if (m.role === 'leader') return
+    const at = base - (3 + i * 5 + (hash(m.name) % 4)) * 86_400_000 - (hash(m.name + 'h') % 12) * 3_600_000
+    out.push({ kind: 'join', name: m.name, at })
+    if (m.role === 'officer') out.push({ kind: 'promote', name: m.name, by: leader, from: 'member', to: 'officer', at: at + 2 * 86_400_000 })
+  })
+  const gone = ['Rex', 'Tilda', 'Orion']
+  gone.slice(0, Math.min(3, Math.max(1, Math.floor(c.roster.length / 3)))).forEach((n, i) => {
+    const at = base - (6 + i * 9) * 86_400_000
+    out.push({ kind: 'join', name: n, at: at - 4 * 86_400_000 })
+    out.push({ kind: 'leave', name: n, at })
+  })
+  return out
+}
 /** The emojis OpenFront players use in a game (the in-game emoji wheel), without the rude gesture. */
 const GAME_EMOJIS = ['😀', '😊', '🥰', '😇', '😎', '😞', '🥺', '😭', '😱', '😡', '😈', '🤡', '🥱', '🫡', '👋', '👏', '✋', '🙏', '💪', '👍', '👎', '🫴', '🤌', '🤦‍♂️', '🤝', '🆘', '🕊️', '🏳️', '⏳', '🔥', '💥', '💀', '☢️', '⚠️', '↖️', '⬆️', '↗️', '👑', '🥇', '⬅️', '🎯', '➡️', '🥈', '🥉', '↙️', '⬇️', '↘️', '❤️', '💔', '💰', '⚓', '⛵', '🏡', '🛡️', '🏭', '🚂', '❓', '🐔', '🐀']
 const CHAT_SEED = {
@@ -94,7 +131,7 @@ function readWallet(): number {
 }
 /** What a leader changed on a clan in the demo: bought member slots and the Plutonium spent / donated. */
 type ClanState = Record<string, ClanPatch>
-type ClanPatch = { rules?: ClanRule[]; reqs?: ClanReqs; tax?: CapTax; slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
+type ClanPatch = { roles?: Record<string, Role>; rules?: ClanRule[]; reqs?: ClanReqs; tax?: CapTax; slots?: number; plutonium?: number; logoUnlocked?: boolean; bannerUnlocked?: boolean; channels?: { youtube?: string; twitch?: string } }
 function readState(): ClanState {
   try {
     const v = JSON.parse(localStorage.getItem(STATE_STORE) ?? '{}')
@@ -1153,6 +1190,9 @@ export default function DevClans() {
   const [fameMode, setFameMode] = useState<FameMode>('ffa')
   const [famePeriod, setFamePeriod] = useState<FamePeriod>('all')
   const [chats, setChats] = useState<Record<string, ChatMsg[]>>(readChats)
+  const [logs, setLogs] = useState<Record<string, LogEntry[]>>(readLogs)
+  const [logFilter, setLogFilter] = useState<'all' | 'join' | 'leave' | 'rank'>('all')
+  const addLog = (tag: string, e: Omit<LogEntry, 'at'>) => setLogs((l) => ({ ...l, [tag]: [...(l[tag] ?? []), { ...e, at: Date.now() }].slice(-100) }))
   const [applications, setApplications] = useState<Record<string, Application>>(readApplications)
   const [toast, setToast] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
@@ -1214,6 +1254,13 @@ export default function DevClans() {
       /* the demo just forgets */
     }
   }, [reported])
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOG_STORE, JSON.stringify(logs))
+    } catch {
+      /* the demo just forgets */
+    }
+  }, [logs])
   useEffect(() => {
     try {
       localStorage.setItem(CHAT_STORE, JSON.stringify(chats))
@@ -1319,6 +1366,7 @@ export default function DevClans() {
   /** Joining. A player can be in ONE clan only; communities can be followed without limit. */
   const cooldownDays = member.leftAt ? Math.max(0, Math.ceil((member.leftAt + COOLDOWN_DAYS * DAY_MS - Date.now()) / DAY_MS)) : 0
   const join = (c: DemoClan) => {
+    if (c.kind === 'clan' && c.open && !member.clan && cooldownDays === 0 && c.members < (slotsOf(c) ?? CLAN_LIMIT)) addLog(c.tag, { kind: 'join', name: OWN_NAME })
     setMember((m) => {
       if (c.kind === 'clan' && m.clan) return m
       if (c.kind === 'clan' && cooldownDays > 0) return m
@@ -1327,7 +1375,10 @@ export default function DevClans() {
       return c.kind === 'clan' ? { ...m, clan: { tag: c.tag, role: 'member' } } : { ...m, communities: [...m.communities, c.tag] }
     })
   }
-  const leave = (c: DemoClan) => setMember((m) => (c.kind === 'clan' ? { ...m, clan: null, leftAt: Date.now() } : { ...m, communities: m.communities.filter((t) => t !== c.tag), leads: m.leads.filter((t) => t !== c.tag) }))
+  const leave = (c: DemoClan) => {
+    if (c.kind === 'clan') addLog(c.tag, { kind: 'leave', name: OWN_NAME })
+    setMember((m) => (c.kind === 'clan' ? { ...m, clan: null, leftAt: Date.now() } : { ...m, communities: m.communities.filter((t) => t !== c.tag), leads: m.leads.filter((t) => t !== c.tag) }))
+  }
 
   const setCustom = (t: string, patch: Custom | null) =>
     setCustoms((prev) => {
@@ -1356,7 +1407,7 @@ export default function DevClans() {
   // communities have no Elo, so no Clan Elo category
   const shownFame: FameMode = clan?.kind === 'community' && fameMode === 'clan' ? 'ffa' : fameMode
   // chat and Hall of Fame are internal: only members (followers of a community) see them
-  const tab = !myRole && (rawTab === 'chat' || rawTab === 'fame') ? 'overview' : rawTab
+  const tab = (!myRole && (rawTab === 'chat' || rawTab === 'fame' || rawTab === 'log')) || (rawTab === 'log' && clan?.kind !== 'clan') ? 'overview' : rawTab
   const activeNav = clan ? clan.kind : section
 
   const navItems: { label: string; id?: 'clan' | 'community' }[] = [{ label: de ? 'Spielen' : 'Play' }, { label: de ? 'Shop' : 'Store' }, { label: de ? 'Inventar' : 'Inventory' }, { label: de ? 'Rangliste' : 'Leaderboard' }, { label: 'Clans', id: 'clan' }, { label: 'Community', id: 'community' }]
@@ -1366,10 +1417,10 @@ export default function DevClans() {
     if (!clan) return []
     const q = memberQuery.trim().toLowerCase()
     const order = { leader: 0, officer: 1, member: 2 } as const
-    const rows = clan.roster.filter((m) => !q || m.name.toLowerCase().includes(q) || m.role.includes(q))
+    const rows = clan.roster.map((m) => ({ ...m, role: clanState[clan.tag]?.roles?.[m.name] ?? m.role })).filter((m) => !q || m.name.toLowerCase().includes(q) || m.role.includes(q))
     rows.sort((a, b) => (sortBy === 'name' ? a.name.localeCompare(b.name) : sortBy === 'wins' ? b.wins - a.wins : order[a.role] - order[b.role] || b.wins - a.wins))
     return sortDesc ? rows.reverse() : rows
-  }, [clan, memberQuery, sortBy, sortDesc])
+  }, [clan, memberQuery, sortBy, sortDesc, clanState])
 
   // ── donations tab ──
   type Donation = { name: string; id: number; verified: boolean; date: string; amount: number; kind: 'caps' | 'plutonium' }
@@ -1439,6 +1490,7 @@ export default function DevClans() {
             setReported([])
             setApplications({})
             setChats({})
+            setLogs({})
           }}
           className="rounded px-2 py-0.5 hover:bg-white/10 hover:text-white"
         >
@@ -1654,7 +1706,7 @@ export default function DevClans() {
                 items={[
                   ['overview', de ? 'Übersicht' : 'Overview'],
                   ['members', clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'],
-                  ...(myRole ? ([['chat', 'Chat'], ['fame', 'Hall of Fame']] as [string, string][]) : []),
+                  ...(myRole ? ([['chat', 'Chat'], ['fame', 'Hall of Fame'], ...(clan.kind === 'clan' ? [['log', de ? 'Clan-Log' : 'Clan log']] : [])] as [string, string][]) : []),
                   ['games', de ? 'Spielverlauf' : 'Game history'],
                   ['donations', de ? 'Spenden' : 'Donations'],
                 ]}
@@ -1904,6 +1956,19 @@ export default function DevClans() {
                                   {clan.kind === 'community' ? (de ? 'Follower seit ' : 'Follower since ') : de ? 'Mitglied seit ' : 'Member since '}
                                   {SINCE[i % SINCE.length]}
                                 </span>
+                                {isLeader && clan.kind === 'clan' && m.role !== 'leader' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const to: Role = m.role === 'officer' ? 'member' : 'officer'
+                                      patchState(clan.tag, (cur) => ({ ...cur, roles: { ...cur.roles, [m.name]: to } }))
+                                      addLog(clan.tag, { kind: to === 'officer' ? 'promote' : 'demote', name: m.name, by: OWN_NAME, from: m.role, to })
+                                    }}
+                                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-zinc-300 hover:bg-white/10"
+                                  >
+                                    {m.role === 'officer' ? (de ? 'Degradieren' : 'Demote') : de ? 'Befördern' : 'Promote'}
+                                  </button>
+                                )}
                               </div>
                               <div className="mt-2 flex items-center gap-3 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                                 <Icon d={expanded ? ICON.chevronDown : ICON.chevronRight} className="h-3.5 w-3.5" />
@@ -2009,6 +2074,9 @@ export default function DevClans() {
                       />
                     </div>
                     {(() => {
+                      type FameItem = { name: string; id: number; num: number; own: boolean; value: ReactNode }
+                      const isOwn = (n: string) => n === OWN_NAME || n === 'Du' || n === 'You'
+                      let items: FameItem[]
                       if (shownFame === 'clan') {
                         // the Elo the clan earned above the start value, split between the players by their wins (sample numbers, the parts add up to the clan's Elo)
                         const total = Math.round(Math.max(0, (clan.elo ?? START_ELO) - START_ELO) * PERIOD_SHARE[famePeriod])
@@ -2021,41 +2089,97 @@ export default function DevClans() {
                           parts[i] += 1
                           left -= 1
                         }
-                        const given = clan.roster.map((m, i) => ({ name: m.name, id: (hash(m.name) % 9000) + 1000, elo: parts[i] })).sort((x, y) => y.elo - x.elo || x.name.localeCompare(y.name))
-                        return (
-                          <ul className="space-y-2">
-                            {given.map((r, i) => (
-                              <li key={r.name} className={`flex items-center justify-between gap-3 rounded-xl border px-5 py-3 ${r.name === OWN_NAME ? FAME_OWN : 'border-white/10 bg-white/[0.04]'}`}>
-                                <span className="flex items-center gap-3">
-                                  <span className="w-9 text-sm font-bold text-zinc-400">#{i + 1}</span>
-                                  <Icon d={ICON.crown} className={`h-4 w-4 ${i < 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
-                                  <PlayerName name={r.name} verified={false} id={r.id} />
-                                </span>
-                                <span className="text-sm font-bold text-sky-300">+{fmtNum(r.elo)} Elo</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )
+                        items = clan.roster
+                          .map((m, i) => ({ name: m.name, id: (hash(m.name) % 9000) + 1000, own: isOwn(m.name), elo: parts[i] }))
+                          .sort((x, y) => y.elo - x.elo || x.name.localeCompare(y.name))
+                          .map((r, i) => ({ name: r.name, id: r.id, num: i + 1, own: r.own, value: <span className="text-sky-300">+{fmtNum(r.elo)} Elo</span> }))
+                      } else {
+                        // OpenFront leaderboard rank of every player (only players on the leaderboard count, you are always shown)
+                        items = clan.roster
+                          .map((m) => {
+                            const rank = fameRank(m.name, m.wins, shownFame, famePeriod)
+                            return { name: m.name, id: (hash(m.name) % 9000) + 1000, num: rank, own: isOwn(m.name), value: <span className="text-zinc-200">{fmtNum(fameValue(rank, shownFame, famePeriod))}</span> }
+                          })
+                          .filter((r) => r.num <= 1000 || r.own)
+                          .sort((a, b) => a.num - b.num)
                       }
-                      const rows = clan.roster
-                        .map((m) => {
-                          const rank = fameRank(m.name, m.wins, shownFame, famePeriod)
-                          return { name: m.name, id: (hash(m.name) % 9000) + 1000, rank, value: fameValue(rank, shownFame, famePeriod) }
-                        })
-                        .filter((r) => r.rank <= 1000)
-                        .sort((a, b) => a.rank - b.rank)
-                      return rows.length === 0 ? (
-                        <p className="py-6 text-center text-sm text-zinc-500">{de ? 'Noch niemand auf dieser Rangliste.' : 'Nobody on this leaderboard yet.'}</p>
-                      ) : (
+                      if (items.length === 0) return <p className="py-6 text-center text-sm text-zinc-500">{de ? 'Noch niemand auf dieser Rangliste.' : 'Nobody on this leaderboard yet.'}</p>
+                      // top 10, and below it you with your own number if you are not among them
+                      const top = items.slice(0, 10)
+                      const mine = items.find((r) => r.own)
+                      const below = mine && !top.includes(mine) ? mine : null
+                      const row = (r: FameItem) => (
+                        <li key={r.name} className={`flex items-center justify-between gap-3 rounded-xl border px-5 py-3 ${r.own ? FAME_OWN : 'border-white/10 bg-white/[0.04]'}`}>
+                          <span className="flex items-center gap-3">
+                            <span className="min-w-9 text-sm font-bold text-zinc-400">#{fmtNum(r.num)}</span>
+                            <Icon d={ICON.crown} className={`h-4 w-4 ${top.indexOf(r) >= 0 && top.indexOf(r) < 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
+                            <PlayerName name={r.name} verified={false} id={r.id} />
+                          </span>
+                          <span className="text-sm font-bold">{r.value}</span>
+                        </li>
+                      )
+                      return (
                         <ul className="space-y-2">
-                          {rows.map((r) => (
-                            <li key={r.name} className={`flex items-center justify-between gap-3 rounded-xl border px-5 py-3 ${r.name === OWN_NAME ? FAME_OWN : 'border-white/10 bg-white/[0.04]'}`}>
-                              <span className="flex items-center gap-3">
-                                <span className="w-9 text-sm font-bold text-zinc-400">#{r.rank}</span>
-                                <Icon d={ICON.crown} className={`h-4 w-4 ${r.rank <= 3 ? 'text-amber-400' : 'text-zinc-500'}`} />
-                                <PlayerName name={r.name} verified={false} id={r.id} />
+                          {top.map(row)}
+                          {below && (
+                            <>
+                              <li aria-hidden className="text-center leading-none text-zinc-600">
+                                ⋮
+                              </li>
+                              {row(below)}
+                            </>
+                          )}
+                        </ul>
+                      )
+                    })()}
+                  </Card>
+                )}
+
+                {/* ── clan log ── */}
+                {tab === 'log' && clan.kind === 'clan' && (
+                  <Card className="space-y-4 p-5">
+                    <Label>{de ? 'Clan-Log' : 'Clan log'}</Label>
+                    <div className="flex justify-center">
+                      <Segmented
+                        small
+                        value={logFilter}
+                        onChange={setLogFilter}
+                        items={[
+                          ['all', de ? 'Alle' : 'All'],
+                          ['join', de ? 'Beigetreten' : 'Joined'],
+                          ['leave', de ? 'Verlassen' : 'Left'],
+                          ['rank', de ? 'Rang' : 'Rank'],
+                        ]}
+                      />
+                    </div>
+                    {(() => {
+                      const rankName = (r?: Role) => (r ? roleLabel(r, 'clan') : '')
+                      const entries = [...seedLog(clan), ...(logs[clan.tag] ?? [])]
+                        .filter((e) => logFilter === 'all' || (logFilter === 'rank' ? e.kind === 'promote' || e.kind === 'demote' : logFilter === 'join' ? e.kind === 'join' || e.kind === 'created' : e.kind === 'leave'))
+                        .sort((a, b) => b.at - a.at)
+                      if (entries.length === 0) return <p className="py-8 text-center text-sm text-zinc-500">{de ? 'Noch keine Einträge.' : 'No entries yet.'}</p>
+                      const glyph: Record<LogKind, [string, string]> = { created: ['★', 'text-amber-400'], join: ['+', 'text-emerald-400'], leave: ['−', 'text-red-400'], promote: ['↑', 'text-purple-300'], demote: ['↓', 'text-orange-400'] }
+                      return (
+                        <ul className="space-y-2">
+                          {entries.map((e, i) => (
+                            <li key={i} className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-5 py-3">
+                              <span className={`w-5 text-center text-lg font-bold ${glyph[e.kind][1]}`} aria-hidden>
+                                {glyph[e.kind][0]}
                               </span>
-                              <span className="text-sm font-bold text-zinc-200">{fmtNum(r.value)}</span>
+                              <span className="min-w-0 flex-1 text-sm text-zinc-200">
+                                <span className={`font-bold ${e.name === OWN_NAME ? 'text-emerald-400' : 'text-sky-300'}`}>{e.name}</span>{' '}
+                                {e.kind === 'created'
+                                  ? de ? 'hat den Clan erstellt' : 'created the clan'
+                                  : e.kind === 'join'
+                                    ? de ? 'ist dem Clan beigetreten' : 'joined the clan'
+                                    : e.kind === 'leave'
+                                      ? de ? 'hat den Clan verlassen' : 'left the clan'
+                                      : <>
+                                          {e.kind === 'promote' ? (de ? 'wurde befördert' : 'was promoted') : de ? 'wurde degradiert' : 'was demoted'}: <span className="font-semibold">{rankName(e.from)} → {rankName(e.to)}</span>
+                                          {e.by ? <span className="text-zinc-500"> {de ? 'von' : 'by'} {e.by}</span> : null}
+                                        </>}
+                              </span>
+                              <span className="shrink-0 text-[11px] text-zinc-500">{logDate(e.at)}</span>
                             </li>
                           ))}
                         </ul>
@@ -2167,6 +2291,7 @@ export default function DevClans() {
           onCancel={() => setCreating(false)}
           onCreate={(c) => {
             setCreated((prev) => [...prev, c])
+            addLog(c.tag, { kind: 'created', name: OWN_NAME })
             setWallet((w) => w - CREATE_COST)
             setMember((m) => ({ ...m, clan: { tag: c.tag, role: 'leader' } }))
             setCreating(false)

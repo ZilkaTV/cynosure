@@ -83,8 +83,8 @@ export const NO_TAX: CapTax = { percent: 0, period: 'week' }
 /** Creating a clan costs the player 500 Plutonium. */
 export const CREATE_COST = 500
 
-const roster = (leader: string, others: [string, number][]): DemoMember[] => [
-  { name: leader, role: 'leader', wins: 900 },
+const roster = (leader: string, others: [string, number][], leaderWins = 900): DemoMember[] => [
+  { name: leader, role: 'leader', wins: leaderWins },
   ...others.map(([name, wins], i): DemoMember => ({ name, role: i < 2 ? 'officer' : 'member', wins })),
 ]
 
@@ -296,7 +296,7 @@ export const DEMO_CLANS: DemoClan[] = [
     tax: { percent: 2, period: 'week' },
     logo: '/logo.png',
     discord: 'https://discord.gg/',
-    roster: roster('Zilka', [['Calos', 700], ['Chuma', 650], ['Icey', 610], ['Sonnet', 560], ['Kris', 410], ['Feed', 330]]),
+    roster: roster('Zilka', [['Calos', 700], ['Chuma', 650], ['Icey', 610], ['Sonnet', 560], ['Kris', 410], ['Feed', 330], ['Nova', 880], ['Blitz', 820], ['Rook', 770], ['Vex', 730], ['Mako', 690], ['Juno', 520], ['Pike', 470], ['Lynx', 390]], 250),
   },
   {
     tag: 'AV',

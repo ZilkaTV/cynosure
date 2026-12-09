@@ -398,6 +398,7 @@ const Card = ({ children, className = '' }: { children: ReactNode; className?: s
 const Label = ({ children }: { children: ReactNode }) => <p className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">{children}</p>
 const btnPrimary = 'rounded-xl px-6 py-3.5 text-sm font-black uppercase tracking-wider text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40'
 const btnGhost = 'rounded-xl border border-white/10 bg-zinc-800/70 px-6 py-3.5 text-sm font-black uppercase tracking-wider text-white transition-colors hover:bg-zinc-700/70'
+const selectCls = 'rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3.5 text-sm font-semibold text-white focus:outline-none [&_option]:bg-[#14161b]'
 const inputCls = 'w-full rounded-xl border bg-white/[0.04] px-4 py-3 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:ring-2'
 
 /** The shell of a dialog: the same look as the clan window (back arrow, wide title, divider). */
@@ -1090,6 +1091,9 @@ export default function DevClans() {
   const [donTab, setDonTab] = useState<'recent' | 'top' | 'payouts'>('recent')
   const [donFilter, setDonFilter] = useState<'all' | 'caps' | 'plutonium'>('all')
   const [commFilter, setCommFilter] = useState<'all' | 'nation' | 'creator' | 'other'>('all')
+  const [clanFilter, setClanFilter] = useState<'all' | 'open' | 'invite'>('all')
+  /** Sort order of the lists: Elo (clans) / name (communities) unless changed. */
+  const [listSort, setListSort] = useState<'default' | 'members' | 'plutonium' | 'caps' | 'name'>('default')
   const [sortBy, setSortBy] = useState<'role' | 'name' | 'wins'>('role')
   const [sortDesc, setSortDesc] = useState(false)
   const [expanded, setExpanded] = useState(false)
@@ -1211,9 +1215,18 @@ export default function DevClans() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase()
     const mine = (c: DemoClan) => (c.kind === 'clan' ? member.clan?.tag === c.tag : member.communities.includes(c.tag))
-    return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
-      .sort((a, b) => (section === 'clan' ? (b.elo ?? START_ELO) - (a.elo ?? START_ELO) : 0) || a.name.localeCompare(b.name))
-  }, [allClans, section, view, query, member, commFilter])
+    const plu = (c: DemoClan) => c.plutonium + (clanState[c.tag]?.plutonium ?? 0)
+    const by = (a: DemoClan, b: DemoClan) => {
+      if (listSort === 'members') return b.members - a.members
+      if (listSort === 'plutonium') return plu(b) - plu(a)
+      if (listSort === 'caps') return b.caps - a.caps
+      if (listSort === 'name') return 0
+      return section === 'clan' ? (b.elo ?? START_ELO) - (a.elo ?? START_ELO) : 0 // default: Elo for clans, A-Z for communities (they have no Elo)
+    }
+    return allClans
+      .filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (section !== 'clan' || clanFilter === 'all' || (clanFilter === 'open' ? c.open : !c.open)) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
+      .sort((a, b) => by(a, b) || a.name.localeCompare(b.name))
+  }, [allClans, section, view, query, member, commFilter, clanFilter, listSort, clanState])
 
   const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.leads.includes(c.tag) ? 'leader' : member.communities.includes(c.tag) ? 'member' : null)
   /** Clans have members; communities have followers (and an owner and moderators). */
@@ -1436,19 +1449,6 @@ export default function DevClans() {
                 ]}
               />
               <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
-                {section === 'community' && view !== 'map' && (
-                  <Segmented
-                    small
-                    value={commFilter}
-                    onChange={setCommFilter}
-                    items={[
-                      ['all', de ? 'Alle' : 'All'],
-                      ['nation', de ? 'Nationen' : 'Nations'],
-                      ['creator', 'Creator'],
-                      ['other', de ? 'Andere' : 'Others'],
-                    ]}
-                  />
-                )}
                 {view === 'map' && (
                   <p className="py-20 text-center text-sm text-zinc-500">
                     {section === 'clan'
@@ -1457,8 +1457,8 @@ export default function DevClans() {
                   </p>
                 )}
                 {view === 'browse' && (
-                  <>
-                    <div className="relative">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="relative min-w-[14rem] flex-1">
                       <Icon d={ICON.search} className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-zinc-500" />
                       <input
                         value={query}
@@ -1468,15 +1468,39 @@ export default function DevClans() {
                         style={{ ['--tw-ring-color' as string]: BLUE }}
                       />
                     </div>
-                  </>
+                    <label className="flex items-center gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-widest text-zinc-500">{de ? 'Sortieren' : 'Sort by'}</span>
+                      <select value={listSort} onChange={(e) => setListSort(e.target.value as typeof listSort)} className={selectCls}>
+                        <option value="default">{section === 'clan' ? 'Elo' : de ? 'Name (A–Z)' : 'Name (A–Z)'}</option>
+                        <option value="members">{section === 'clan' ? (de ? 'Mitglieder' : 'Members') : 'Followers'}</option>
+                        <option value="plutonium">Plutonium</option>
+                        <option value="caps">Caps</option>
+                        {section === 'clan' && <option value="name">Name (A–Z)</option>}
+                      </select>
+                    </label>
+                    {section === 'clan' ? (
+                      <select value={clanFilter} onChange={(e) => setClanFilter(e.target.value as typeof clanFilter)} className={selectCls} aria-label={de ? 'Filter' : 'Filter'}>
+                        <option value="all">{de ? 'Alle Clans' : 'All clans'}</option>
+                        <option value="open">{de ? 'Offen' : 'Open'}</option>
+                        <option value="invite">{de ? 'Nur auf Einladung' : 'Invite only'}</option>
+                      </select>
+                    ) : (
+                      <select value={commFilter} onChange={(e) => setCommFilter(e.target.value as typeof commFilter)} className={selectCls} aria-label="Filter">
+                        <option value="all">{de ? 'Alle Communities' : 'All communities'}</option>
+                        <option value="nation">{de ? 'Nationen' : 'Nations'}</option>
+                        <option value="creator">Creator</option>
+                        <option value="other">{de ? 'Andere' : 'Others'}</option>
+                      </select>
+                    )}
+                  </div>
                 )}
                 {view !== 'map' && list.length === 0 && (
                   <p className="py-12 text-center text-sm text-zinc-500">
                     {view === 'mine' ? (section === 'clan' ? (de ? 'Du bist in keinem Clan.' : 'You are in no clan.') : de ? 'Du folgst keiner Community.' : 'You follow no community.') : de ? 'Nichts gefunden.' : 'Nothing found.'}
                   </p>
                 )}
-                <div className="space-y-3">
-                  {(view === 'map' ? [] : list).map((c) => {
+                {view !== 'map' && (() => {
+                  const renderRow = (c: DemoClan) => {
                     const cu = customs[c.tag]
                     const isFull = c.kind === 'clan' && c.members >= (slotsOf(c) ?? CLAN_LIMIT)
                     const role = roleOf(c)
@@ -1499,6 +1523,7 @@ export default function DevClans() {
                               {fmtNum(c.members)}
                               {c.kind === 'clan' ? ` / ${slotsOf(c)}` : ''} {countWord(c.kind)}
                             </span>
+                            {c.kind === 'clan' && <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>}
                             <span className="flex items-center gap-1 text-emerald-400">
                               <Plutonium className="h-3.5 w-3.5" />
                               {fmtNum(plutoniumOf(c))}
@@ -1507,7 +1532,6 @@ export default function DevClans() {
                               <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
-                            {c.kind === 'clan' && <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>}
                             <span className="text-amber-300/90">
                               {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
                               {taxLabel(taxOf(c), de)}
@@ -1521,8 +1545,23 @@ export default function DevClans() {
                         </span>
                       </button>
                     )
-                  })}
-                </div>
+                  }
+                  const featured = view === 'browse' ? list.filter((c) => c.boosted) : []
+                  const rest = view === 'browse' ? list.filter((c) => !c.boosted) : list
+                  return (
+                    <>
+                      {featured.length > 0 && (
+                        <div className="space-y-3 rounded-2xl border border-sky-500/40 bg-sky-500/[0.04] p-4 shadow-[0_0_24px_rgba(56,140,240,0.12)]">
+                          <Label>
+                            <span className="text-sky-400">{section === 'clan' ? (de ? 'Geboostete Clans' : 'Boosted clans') : de ? 'Geboostete Communities' : 'Boosted communities'}</span>
+                          </Label>
+                          {featured.map(renderRow)}
+                        </div>
+                      )}
+                      {rest.length > 0 && <div className="space-y-3">{rest.map(renderRow)}</div>}
+                    </>
+                  )
+                })()}
               </div>
             </>
           ) : (

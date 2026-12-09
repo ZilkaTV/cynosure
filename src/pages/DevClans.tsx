@@ -562,11 +562,7 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
             {rule(notInClan, de ? 'Du bist in keinem Clan (ein Spieler kann nur in einem Clan sein)' : 'You are in no clan (a player can only be in one clan)', true)}
             {rule(canPay, de ? `${CREATE_COST} Plutonium (du hast ${fmtNum(wallet)})` : `${CREATE_COST} Plutonium (you have ${fmtNum(wallet)})`, true)}
             {rule(nameLenOk, de ? `Name: ${NAME_MIN} bis ${NAME_MAX} Zeichen` : `Name: ${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
-            {rule(!nameTaken, de ? 'Name: noch nicht vergeben' : 'Name: not taken yet', name.length > 0)}
-            {rule(nameClean, de ? 'Name: keine unerlaubten Wörter' : 'Name: no forbidden words', name.length > 0)}
             {rule(tagFormatOk, de ? 'Kürzel: 2 bis 5 Zeichen, nur Buchstaben und Zahlen' : 'Tag: 2 to 5 characters, letters and numbers only', tag.length > 0)}
-            {rule(!tagTaken, de ? 'Kürzel: noch nicht vergeben' : 'Tag: not taken yet', tag.length > 0)}
-            {rule(tagClean, de ? 'Kürzel: keine unerlaubten Wörter' : 'Tag: no forbidden words', tag.length > 0)}
           </ul>
         </Card>
 
@@ -575,6 +571,8 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
             <Label>{de ? 'Clan-Name' : 'Clan name'}</Label>
           </label>
           <input id="clan-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME_MAX + 10} autoFocus className={`${inputCls} ${name.length > 0 && (!nameLenOk || nameTaken || !nameClean) ? 'border-red-500/70' : 'border-white/10'}`} />
+          {name.length > 0 && nameTaken && <p className="text-sm text-red-400">{de ? 'Name ist schon vergeben' : 'Name is already taken'}</p>}
+          {name.length > 0 && !nameTaken && !nameClean && <p className="text-sm text-red-400">{de ? 'Name enthält unerlaubte Wörter' : 'Name contains forbidden words'}</p>}
         </div>
 
         <div className="space-y-2">
@@ -582,6 +580,8 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
             <Label>{de ? 'Clan-Kürzel (Tag)' : 'Clan tag'}</Label>
           </label>
           <input id="clan-tag" value={tag} onChange={(e) => setTag(e.target.value.toUpperCase())} maxLength={8} className={`${inputCls} uppercase ${tag.length > 0 && (!tagFormatOk || tagTaken || !tagClean) ? 'border-red-500/70' : 'border-white/10'}`} />
+          {tag.length > 0 && tagTaken && <p className="text-sm text-red-400">{de ? 'Kürzel ist schon vergeben' : 'Tag is already taken'}</p>}
+          {tag.length > 0 && !tagTaken && !tagClean && <p className="text-sm text-red-400">{de ? 'Kürzel enthält unerlaubte Wörter' : 'Tag contains forbidden words'}</p>}
         </div>
 
         <div className="space-y-2">

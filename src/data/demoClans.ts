@@ -23,7 +23,7 @@ export interface DemoClan {
   boosted: boolean
   plutonium: number
   caps: number
-  /** Elo of a clan or community: the lists are sorted by it, highest first. */
+  /** Elo of a clan: the clan list is sorted by it, highest first. Communities have no Elo (they are locked out of clan wars and the clan map). */
   elo?: number
   description: { de: string; en: string }
   /** Preset colours of the banner (a picture is used instead once a leader sets one). */
@@ -96,7 +96,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: true,
     plutonium: 410,
     caps: 612_300,
-    elo: 1710,
     tax: { percent: 2, period: 'week' },
     description: { de: 'Die Community rund um den Kanal von The Ultimus Rex. Offen für alle, die mitspielen und zuschauen wollen.', en: 'The community around the channel of The Ultimus Rex. Open to everybody who wants to play along and watch.' },
     hue: 8,
@@ -115,7 +114,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: true,
     plutonium: 260,
     caps: 287_900,
-    elo: 1655,
     tax: { percent: 1, period: 'month' },
     description: { de: 'Die Community von The Lonely Millenial: Streams, Turniere und gemeinsame Spiele.', en: 'The community of The Lonely Millenial: streams, tournaments and games together.' },
     hue: 265,
@@ -134,7 +132,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 120,
     caps: 141_500,
-    elo: 1620,
     tax: { percent: 3, period: 'week' },
     description: { de: 'Die Community von DougyJR.', en: 'The community of DougyJR.' },
     hue: 140,
@@ -153,7 +150,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 80,
     caps: 96_800,
-    elo: 1580,
     tax: { percent: 0, period: 'week' },
     description: { de: 'Die Community von NVR Kn.', en: 'The community of NVR Kn.' },
     hue: 28,
@@ -172,7 +168,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 250,
     caps: 402600,
-    elo: 1760,
     tax: { percent: 5, period: 'month' },
     description: { de: 'Die Community für alle deutschsprachigen OpenFront-Spieler.', en: 'The community for all German-speaking OpenFront players.' },
     hue: 45,
@@ -190,7 +185,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 180,
     caps: 233400,
-    elo: 1580,
     tax: { percent: 2, period: 'month' },
     description: { de: 'La communauté des joueurs francophones d’OpenFront.', en: 'The community of French-speaking OpenFront players.' },
     hue: 225,
@@ -208,7 +202,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 140,
     caps: 171900,
-    elo: 1495,
     tax: { percent: 0, period: 'week' },
     description: { de: 'La comunidad de los jugadores hispanohablantes de OpenFront.', en: 'The community of Spanish-speaking OpenFront players.' },
     hue: 50,
@@ -226,7 +219,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 95,
     caps: 118200,
-    elo: 1470,
     tax: { percent: 1, period: 'week' },
     description: { de: 'La community dei giocatori italiani di OpenFront.', en: 'The community of Italian OpenFront players.' },
     hue: 140,
@@ -244,7 +236,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 70,
     caps: 88700,
-    elo: 1430,
     tax: { percent: 0, period: 'week' },
     description: { de: 'Społeczność polskich graczy OpenFront.', en: 'The community of Polish OpenFront players.' },
     hue: 350,
@@ -262,7 +253,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 1732,
     caps: 217_074,
-    elo: 1520,
     tax: { percent: 4, period: 'month' },
     description: { de: 'Die Community der niederländischen OpenFront-Spieler.', en: 'The community of Dutch OpenFront players.' },
     hue: 22,
@@ -280,7 +270,6 @@ export const DEMO_CLANS: DemoClan[] = [
     boosted: false,
     plutonium: 90,
     caps: 24_300,
-    elo: 1390,
     tax: { percent: 0, period: 'week' },
     description: { de: 'Alle, die eigene OpenFront-Maps bauen und testen.', en: 'Everyone who builds and tests their own OpenFront maps.' },
     hue: 140,

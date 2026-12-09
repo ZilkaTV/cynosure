@@ -1099,9 +1099,9 @@ export default function DevClans() {
 
   const section: ClanKind = params.get('section') === 'community' ? 'community' : 'clan'
   const raw = params.get('view')
-  const view: View = raw === 'mine' ? 'mine' : raw === 'map' && section === 'clan' ? 'map' : 'browse'
+  const view: View = raw === 'mine' ? 'mine' : raw === 'map' ? 'map' : 'browse'
   const tag = params.get('clan')
-  const tab = params.get('tab') ?? 'overview'
+  const rawTab = params.get('tab') ?? 'overview'
   const allClans = useMemo(() => [...DEMO_CLANS, ...created], [created])
   const clan = tag ? allClans.find((c) => c.tag === tag) : undefined
 
@@ -1212,7 +1212,7 @@ export default function DevClans() {
     const q = query.trim().toLowerCase()
     const mine = (c: DemoClan) => (c.kind === 'clan' ? member.clan?.tag === c.tag : member.communities.includes(c.tag))
     return allClans.filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
-      .sort((a, b) => (b.elo ?? START_ELO) - (a.elo ?? START_ELO) || a.name.localeCompare(b.name))
+      .sort((a, b) => (section === 'clan' ? (b.elo ?? START_ELO) - (a.elo ?? START_ELO) : 0) || a.name.localeCompare(b.name))
   }, [allClans, section, view, query, member, commFilter])
 
   const roleOf = (c: DemoClan): Role | null => (c.kind === 'clan' ? (member.clan?.tag === c.tag ? member.clan.role : null) : member.leads.includes(c.tag) ? 'leader' : member.communities.includes(c.tag) ? 'member' : null)
@@ -1279,6 +1279,10 @@ export default function DevClans() {
   const full = clan != null && limit != null && clan.members >= limit
   const myRole = clan ? roleOf(clan) : null
   const isLeader = myRole === 'leader'
+  // communities have no Elo, so no Clan Elo category
+  const shownFame: FameMode = clan?.kind === 'community' && fameMode === 'clan' ? 'ffa' : fameMode
+  // chat and Hall of Fame are internal: only members (followers of a community) see them
+  const tab = !myRole && (rawTab === 'chat' || rawTab === 'fame') ? 'overview' : rawTab
   const activeNav = clan ? clan.kind : section
 
   const navItems: { label: string; id?: 'clan' | 'community' }[] = [{ label: de ? 'Spielen' : 'Play' }, { label: de ? 'Shop' : 'Store' }, { label: de ? 'Inventar' : 'Inventory' }, { label: de ? 'Rangliste' : 'Leaderboard' }, { label: 'Clans', id: 'clan' }, { label: 'Community', id: 'community' }]
@@ -1426,7 +1430,7 @@ export default function DevClans() {
                 value={view}
                 onChange={(v) => (v === 'mine' && section === 'clan' && member.clan ? go({ view: 'mine', clan: member.clan.tag, tab: 'overview' }) : go({ view: v === 'browse' ? null : v, clan: null, tab: null }))}
                 items={[
-                  ...(section === 'clan' ? ([['map', de ? 'Karte (Alpha)' : 'Map (alpha)']] as [View, string][]) : []),
+                  ['map', section === 'clan' ? (de ? 'Karte (Alpha)' : 'Map (alpha)') : de ? 'Community-Karte' : 'Community map'],
                   ['mine', section === 'clan' ? (de ? 'Mein Clan' : 'My clan') : de ? 'Meine Communities' : 'My communities'],
                   ['browse', de ? 'Durchsuchen' : 'Browse'],
                 ]}
@@ -1445,7 +1449,13 @@ export default function DevClans() {
                     ]}
                   />
                 )}
-                {view === 'map' && <p className="py-20 text-center text-sm text-zinc-500">{de ? 'Die Clan-Karte ist in OpenFront noch in der Alpha. Hier nicht Teil des Prototyps.' : 'The clan map is still alpha in OpenFront. Not part of this prototype.'}</p>}
+                {view === 'map' && (
+                  <p className="py-20 text-center text-sm text-zinc-500">
+                    {section === 'clan'
+                      ? de ? 'Die Clan-Karte ist in OpenFront noch in der Alpha. Hier nicht Teil des Prototyps.' : 'The clan map is still alpha in OpenFront. Not part of this prototype.'
+                      : de ? 'Communities sind für Clan Wars und die Clan-Karte gesperrt. Dafür gibt es die Community-Karte. Hier nicht Teil des Prototyps.' : 'Communities are locked out of clan wars and the clan map. They have the community map instead. Not part of this prototype.'}
+                  </p>
+                )}
                 {view === 'browse' && (
                   <>
                     <div className="relative">
@@ -1497,7 +1507,7 @@ export default function DevClans() {
                               <Cap className="h-3.5 w-3.5" />
                               {fmtNum(c.caps)}
                             </span>
-                            <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>
+                            {c.kind === 'clan' && <span className="font-semibold text-sky-300">Elo {fmtNum(c.elo ?? START_ELO)}</span>}
                             <span className="text-amber-300/90">
                               {taxOf(c).percent === 0 ? '' : `${de ? 'Steuer' : 'Tax'}: `}
                               {taxLabel(taxOf(c), de)}
@@ -1542,8 +1552,7 @@ export default function DevClans() {
                 items={[
                   ['overview', de ? 'Übersicht' : 'Overview'],
                   ['members', clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'],
-                  ['chat', 'Chat'],
-                  ['fame', 'Hall of Fame'],
+                  ...(myRole ? ([['chat', 'Chat'], ['fame', 'Hall of Fame']] as [string, string][]) : []),
                   ['games', de ? 'Spielverlauf' : 'Game history'],
                   ['donations', de ? 'Spenden' : 'Donations'],
                 ]}
@@ -1578,7 +1587,7 @@ export default function DevClans() {
                     <div className="grid items-start gap-5 md:grid-cols-[minmax(0,1fr)_360px]">
                       <div className="space-y-5">
                         <Card className="p-5 text-[15px] text-zinc-200">{de ? clan.description.de : clan.description.en}</Card>
-                        <div className="grid grid-cols-4 gap-5">
+                        <div className={`grid gap-5 ${clan.kind === 'clan' ? 'grid-cols-4' : 'grid-cols-3'}`}>
                           <Card className="p-5 text-center">
                             <Label>{clan.kind === 'community' ? 'Followers' : de ? 'Mitglieder' : 'Members'}</Label>
                             <p className="mt-2 text-xl font-bold text-white">
@@ -1590,10 +1599,12 @@ export default function DevClans() {
                             <Label>Status</Label>
                             <p className="mt-2 text-xl font-bold text-white">{clan.kind === 'community' ? (myRole === 'leader' ? roleLabel(myRole, clan.kind) : myRole ? 'Follower' : de ? 'Nicht gefolgt' : 'Not following') : full ? (de ? 'Voll' : 'Full') : clan.open ? (de ? 'Offen' : 'Open') : de ? 'Nur auf Einladung' : 'Invite Only'}</p>
                           </Card>
-                          <Card className="p-5 text-center">
-                            <Label>Elo</Label>
-                            <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
-                          </Card>
+                          {clan.kind === 'clan' && (
+                            <Card className="p-5 text-center">
+                              <Label>Elo</Label>
+                              <p className="mt-2 text-xl font-bold text-sky-300">{fmtNum(clan.elo ?? START_ELO)}</p>
+                            </Card>
+                          )}
                           <Card className="p-5 text-center">
                             <Label>{de ? 'Cap-Steuer' : 'Cap tax'}</Label>
                             <p className="mt-2 text-base font-bold leading-snug text-amber-300">{taxLabel(taxOf(clan), de)}</p>
@@ -1876,10 +1887,10 @@ export default function DevClans() {
                   <Card className="space-y-4 p-5">
                     <Label>Hall of Fame</Label>
                     <div className="flex justify-center">
-                      <Segmented<FameMode> small value={fameMode} onChange={setFameMode} items={FAME_MODES} />
+                      <Segmented<FameMode> small value={shownFame} onChange={setFameMode} items={clan.kind === 'clan' ? FAME_MODES : FAME_MODES.filter(([k]) => k !== 'clan')} />
                     </div>
                     {(() => {
-                      if (fameMode === 'clan') {
+                      if (shownFame === 'clan') {
                         // the Elo the clan earned above the start value, split between the players by their wins (sample numbers, the parts add up to the clan's Elo)
                         const total = Math.max(0, (clan.elo ?? START_ELO) - START_ELO)
                         const weight = clan.roster.map((m) => m.wins + 1)
@@ -1909,8 +1920,8 @@ export default function DevClans() {
                       }
                       const rows = clan.roster
                         .map((m) => {
-                          const rank = fameRank(m.name, m.wins, fameMode)
-                          return { name: m.name, id: (hash(m.name) % 9000) + 1000, rank, value: fameValue(rank, fameMode) }
+                          const rank = fameRank(m.name, m.wins, shownFame)
+                          return { name: m.name, id: (hash(m.name) % 9000) + 1000, rank, value: fameValue(rank, shownFame) }
                         })
                         .filter((r) => r.rank <= 1000)
                         .sort((a, b) => a.rank - b.rank)

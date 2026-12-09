@@ -1657,14 +1657,8 @@ export default function DevClans() {
                       >
                         {de ? 'Spenden' : 'Donate'}
                       </button>
-                      <button type="button" onClick={() => go({ tab: 'chat' })} className={btnPrimary} style={{ backgroundColor: BLUE }}>
-                        {clan.kind === 'community' ? (de ? 'Community-Chat' : 'Community chat') : de ? 'Clan-Chat' : 'Clan chat'}
-                      </button>
                       <button type="button" className={btnPrimary} style={{ backgroundColor: BLUE }}>
                         Boost
-                      </button>
-                      <button type="button" onClick={() => go({ tab: 'fame' })} className={btnPrimary} style={{ backgroundColor: BLUE }}>
-                        Hall of Fame
                       </button>
                       {(isLeader || myRole === 'officer') && (
                         <button type="button" onClick={() => setManaging(true)} className={btnGhost}>

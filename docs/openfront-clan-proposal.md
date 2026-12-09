@@ -25,12 +25,12 @@ Clans today have no ranking, no way to see how active a clan is, no application 
 - All requirements are shown up front and checked live: not in a clan, enough Plutonium, name length, tag format (2–5 letters/numbers), name/tag not taken, no forbidden words. Errors appear under the field only when they apply.
 - **Name and tag cannot be changed after creating the clan** (stated in the dialog).
 - One clan per player.
-- **7-day cooldown** after leaving a clan (no joining or creating), to stop clan hopping for Elo and Hall of Fame places.
+- **7-day cooldown** after leaving a clan (no joining or creating), to stop clan hopping for Elo and Hall of Fame places. Leaving asks for confirmation and states the cooldown there.
 
 ### 4. Applications, rules and requirements
 - Clans can set **rules** (title + explanation) and **requirements** (min. wins, min. prestige/level, optional message to the leaders).
 - Prestige counts before level (Prestige 2, Level 5 beats Prestige 0, Level 70). The page shows each requirement as met / not met with the player's own value.
-- Applying works like a ticket: the applicant sees the rules and requirements, writes a message, and can edit or withdraw the application.
+- Applying is a short form: the applicant sees the rules and requirements, adds a few details and a message, and the pending application stays on the clan page where it can be edited or withdrawn.
 
 ### 5. Inside a clan (members only)
 - **Overview**, **Members** (wins/losses per mode, promote/demote for the leader), **Game history**, **Donations**.
@@ -58,7 +58,7 @@ Clans today have no ranking, no way to see how active a clan is, no application 
 ## Suggested order (each part works without the others)
 1. Browser: sort / filter / boosted block / Elo column (needs clan Elo from the backend).
 2. Create dialog checklist, immutable name and tag, 7-day cooldown.
-3. Rules, requirements and the application ticket.
+3. Rules, requirements and the application form.
 4. Members-only tabs: Hall of Fame (top 10 + you), clan log, chat.
 5. Roles and permissions table (together with #6487).
 6. Communities (follow, no Elo, community map).

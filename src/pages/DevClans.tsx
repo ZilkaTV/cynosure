@@ -40,7 +40,7 @@ const COOLDOWN_DAYS = 7
 const DAY_MS = 86_400_000
 const MEMBER_STORE = 'cyn:demo-membership'
 const APPLICATION_STORE = 'cyn:demo-applications'
-/** An application to a clan, filled in like the ticket of a clan's Discord. */
+/** An application to a clan: in-game name, player ID, how active, preferred mode and a message. */
 type Application = { name: string; playerId: string; daily: number; mode: string; message: string; at: string }
 function readApplications(): Record<string, Application> {
   try {
@@ -691,7 +691,7 @@ function RulesList({ rules }: { rules: ClanRule[] }) {
   )
 }
 
-/** Application to a clan, with the same fields as the ticket of a clan's Discord: in-game name, player ID, how active, preferred mode. */
+/** Application to an invite-only clan: in-game name, player ID, how active, preferred mode, message. */
 function ApplyDialog({ de, clan, rules, checks, needMessage, initial, onSubmit, onClose }: { de: boolean; clan: DemoClan; rules: ClanRule[]; checks: { id: string; text: string; ok: boolean }[]; needMessage: boolean; initial?: Application; onSubmit: (a: Application) => void; onClose: () => void }) {
   const [name, setName] = useState(initial?.name ?? 'Zilka')
   const [playerId, setPlayerId] = useState(initial?.playerId ?? '')
@@ -736,7 +736,7 @@ function ApplyDialog({ de, clan, rules, checks, needMessage, initial, onSubmit, 
           <input value={playerId} onChange={(e) => setPlayerId(e.target.value)} maxLength={12} placeholder="VwrhdELE" className={`${inputCls} ${playerId === '' || idOk ? 'border-white/10' : 'border-red-500/70'}`} />
         </label>
         <label className="space-y-2">
-          <Label>{de ? 'Aktiv (Tage pro Woche)' : 'Active daily (days per week)'}</Label>
+          <Label>{de ? 'Aktive Tage pro Woche' : 'Active days per week'}</Label>
           <select value={daily} onChange={(e) => setDaily(Number(e.target.value))} className={`${inputCls} border-white/10`}>
             {[1, 2, 3, 4, 5, 6, 7].map((n) => (
               <option key={n} value={n}>
@@ -775,48 +775,49 @@ function ApplyDialog({ de, clan, rules, checks, needMessage, initial, onSubmit, 
   )
 }
 
-/** The ticket a clan's Discord creates for an application: who applied, how active, and the status. */
+/** Your own application to an invite-only clan, shown on the clan page until the leaders decide: details, status, edit / withdraw. */
 function ApplicationTicket({ de, clan, app, onEdit, onWithdraw }: { de: boolean; clan: DemoClan; app: Application; onEdit: () => void; onWithdraw: () => void }) {
-  const slug = app.name.toLowerCase().replace(/[^a-z0-9]/g, '') || 'player'
   const field = (label: string, value: ReactNode) => (
     <div>
-      <p className="text-sm font-bold text-white">{label}</p>
-      <p className="text-sm text-[#dbdee1]">{value}</p>
+      <Label>{label}</Label>
+      <p className="mt-1 text-sm font-semibold text-white">{value}</p>
     </div>
   )
   return (
-    <div className="flex overflow-hidden rounded-lg border border-white/10 bg-[#2b2d31]" aria-label="Clan application">
-      <div className="w-1 shrink-0 bg-[#3b82f6]" />
-      <div className="min-w-0 flex-1 space-y-3 p-4 text-[#dbdee1]">
-        <p className="flex items-center gap-2 text-lg font-bold text-white">
-          <Icon d={ICON.shield} className="h-5 w-5 text-sky-400" />
-          Clan Application: ticket-{slug}-{(hash(clan.tag + app.name) % 900) + 100}
-        </p>
-        <p className="text-sm">
-          Welcome <span className="rounded bg-[#5865f2]/30 px-1 font-medium text-[#c9cdfb]">@{app.name}</span>! Your application for <b className="text-white">{clan.name}</b> has been created.
-        </p>
-        <p className="text-sm">Leadership will review your information below.</p>
-        <div className="grid grid-cols-3 gap-x-4 gap-y-3">
-          {field('👤 In-Game Name', app.name)}
-          {field('🆔 Player ID', app.playerId)}
-          {field('⏰ Active Daily', app.daily)}
-          {field('🎮 Preferred Mode', app.mode)}
-          {field('📊 Status', <b className="text-white">⏳ PENDING</b>)}
+    <section aria-label="Clan application">
+      <Card className="space-y-4 p-5">
+        <div className="flex items-center justify-between gap-3">
+          <Label>{de ? 'Deine Bewerbung' : 'Your application'}</Label>
+          <Pill tone="gold">{de ? 'Ausstehend' : 'Pending'}</Pill>
         </div>
-        {app.message && <p className="text-sm italic text-zinc-300">“{app.message}”</p>}
-        <p className="text-xs text-zinc-400">
-          {clan.tag} Clan Ticket System • Admins & Applicants can click Edit to update responses • {app.at}
-        </p>
-        <div className="flex gap-3">
-          <button type="button" onClick={onEdit} className="rounded-md bg-[#4e5058] px-4 py-1.5 text-sm font-semibold text-white hover:bg-[#5d6069]">
-            {de ? 'Bearbeiten' : 'Edit'}
-          </button>
-          <button type="button" onClick={onWithdraw} className="rounded-md px-4 py-1.5 text-sm font-semibold text-red-300 hover:bg-white/5">
-            {de ? 'Zurückziehen' : 'Withdraw'}
-          </button>
+        <p className="text-sm text-zinc-300">{de ? `Die Leader von ${clan.name} prüfen deine Bewerbung.` : `The leaders of ${clan.name} are reviewing your application.`}</p>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
+          {field(de ? 'Spielername' : 'In-game name', app.name)}
+          {field('Player ID', app.playerId)}
+          {field(de ? 'Aktive Tage pro Woche' : 'Active days per week', `${app.daily} / 7`)}
+          {field(de ? 'Bevorzugter Modus' : 'Preferred mode', app.mode)}
         </div>
-      </div>
-    </div>
+        {app.message && (
+          <div className="space-y-1">
+            <Label>{de ? 'Nachricht' : 'Message'}</Label>
+            <p className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-zinc-200">{app.message}</p>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <span className="text-xs text-zinc-500">
+            {de ? 'Gesendet' : 'Sent'} {app.at}
+          </span>
+          <div className="flex gap-3">
+            <button type="button" onClick={onEdit} className={`${btnGhost} !py-2.5`}>
+              {de ? 'Bearbeiten' : 'Edit'}
+            </button>
+            <button type="button" onClick={onWithdraw} className={`${btnGhost} !py-2.5 !text-red-300`}>
+              {de ? 'Zurückziehen' : 'Withdraw'}
+            </button>
+          </div>
+        </div>
+      </Card>
+    </section>
   )
 }
 
@@ -1187,6 +1188,7 @@ export default function DevClans() {
   const [reported, setReported] = useState<string[]>(readReported)
   const [reporting, setReporting] = useState(false)
   const [applying, setApplying] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const [fameMode, setFameMode] = useState<FameMode>('ffa')
   const [famePeriod, setFamePeriod] = useState<FamePeriod>('all')
   const [chats, setChats] = useState<Record<string, ChatMsg[]>>(readChats)
@@ -1882,13 +1884,12 @@ export default function DevClans() {
                           <button
                             type="button"
                             disabled={blocked}
-                            onClick={() => (myRole ? leave(clan) : clan.kind === 'clan' && !clan.open ? setApplying(true) : join(clan))}
+                            onClick={() => (myRole ? (clan.kind === 'clan' ? setLeaving(true) : leave(clan)) : clan.kind === 'clan' && !clan.open ? setApplying(true) : join(clan))}
                             className={`${myRole ? btnGhost : btnPrimary} w-full ${myRole ? '!text-red-300' : ''}`}
                             style={myRole ? undefined : { backgroundColor: BLUE }}
                           >
                             {label}
                           </button>
-                          {myRole && clan.kind === 'clan' && <p className="text-center text-xs text-zinc-500">{de ? `Nach dem Verlassen kannst du ${COOLDOWN_DAYS} Tage lang keinem Clan beitreten und keinen Clan erstellen.` : `After leaving you cannot join or create a clan for ${COOLDOWN_DAYS} days.`}</p>}
                         </div>
                       )
                     })()}
@@ -2298,6 +2299,32 @@ export default function DevClans() {
             go({ section: null, view: null, clan: c.tag, tab: 'overview' })
           }}
         />
+      )}
+
+      {leaving && clan && (
+        <Dialog title={de ? 'Clan verlassen?' : 'Leave clan?'} onClose={() => setLeaving(false)} label={de ? 'Clan verlassen' : 'Leave clan'}>
+          <p className="text-[15px] text-zinc-200">
+            {de ? `Du verlässt ${clan.name} [${clan.tag}].` : `You are about to leave ${clan.name} [${clan.tag}].`}
+          </p>
+          <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+            {de ? `Danach kannst du ${COOLDOWN_DAYS} Tage lang keinem Clan beitreten und keinen Clan erstellen.` : `After leaving you cannot join or create a clan for ${COOLDOWN_DAYS} days.`}
+          </p>
+          <div className="flex justify-end gap-3">
+            <button type="button" onClick={() => setLeaving(false)} className={btnGhost}>
+              {de ? 'Abbrechen' : 'Cancel'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                leave(clan)
+                setLeaving(false)
+              }}
+              className={`${btnPrimary} bg-red-600`}
+            >
+              {de ? 'Clan verlassen' : 'Leave clan'}
+            </button>
+          </div>
+        </Dialog>
       )}
 
       {applying && clan && (

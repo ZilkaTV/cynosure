@@ -34,7 +34,10 @@ type Customs = Record<string, Custom>
 type View = 'map' | 'mine' | 'browse'
 type Role = 'leader' | 'officer' | 'member'
 /** The viewer in the demo: ONE clan at most (rule for the real system), any number of communities. */
-type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[]; /** communities the viewer owns */ leads: string[] }
+type Membership = { clan: { tag: string; role: Role } | null; communities: string[]; requests: string[]; /** communities the viewer owns */ leads: string[]; /** when the viewer left a clan (starts the cooldown) */ leftAt?: number }
+/** After leaving a clan nobody can join or create a clan for this many days (stops constant clan hopping for Elo / Hall of Fame places). */
+const COOLDOWN_DAYS = 7
+const DAY_MS = 86_400_000
 const MEMBER_STORE = 'cyn:demo-membership'
 const APPLICATION_STORE = 'cyn:demo-applications'
 /** An application to a clan, filled in like the ticket of a clan's Discord. */
@@ -113,6 +116,20 @@ function readCreated(): DemoClan[] {
   } catch {
     return []
   }
+}
+/** The requirements of a clan, checked against the viewer. */
+function reqChecks(r: ClanReqs, de: boolean) {
+  const out: { id: string; text: string; ok: boolean }[] = []
+  if (r.minWins) out.push({ id: 'wins', ok: VIEWER.wins >= r.minWins, text: de ? `Mindestens ${fmtNum(r.minWins)} Siege (du hast ${fmtNum(VIEWER.wins)})` : `At least ${fmtNum(r.minWins)} wins (you have ${fmtNum(VIEWER.wins)})` })
+  if (r.minPrestige || r.minLevel) {
+    // prestige counts first: the level starts over with every prestige
+    const needP = r.minPrestige ?? 0
+    const needL = r.minLevel ?? 0
+    const ok = VIEWER.prestige > needP || (VIEWER.prestige === needP && VIEWER.level >= needL)
+    const show = (p: number, l: number) => (p > 0 ? `Prestige ${p}${l > 0 || p === 0 ? `, Level ${l}` : ''}` : `Level ${l}`)
+    out.push({ id: 'level', ok, text: de ? `Mindestens ${show(needP, needL)} (du hast ${show(VIEWER.prestige, VIEWER.level)})` : `At least ${show(needP, needL)} (you have ${show(VIEWER.prestige, VIEWER.level)})` })
+  }
+  return out
 }
 const DEFAULT_MEMBERSHIP: Membership = { clan: { tag: 'CYN', role: 'leader' }, communities: ['UN', 'ROYS', 'GER'], requests: [], leads: ['GER'] }
 function readMembership(): Membership {
@@ -249,6 +266,9 @@ function Emblem({ c, custom, size }: { c: DemoClan; custom?: Custom; size: numbe
 }
 
 type FameMode = 'ffa' | 'duel' | 'duo' | 'team' | 'clan'
+type FamePeriod = 'week' | 'month' | 'all'
+/** Sample numbers: a week / month of play brings in only a part of the all-time Elo and Winscore. */
+const PERIOD_SHARE: Record<FamePeriod, number> = { week: 0.12, month: 0.4, all: 1 }
 const FAME_MODES: [FameMode, string][] = [
   ['ffa', 'FFA Rating'],
   ['duel', '1v1'],
@@ -259,18 +279,18 @@ const FAME_MODES: [FameMode, string][] = [
 /** Your own player name in the demo: it is highlighted in the lists. */
 const OWN_NAME = 'Zilka'
 /** Sample leaderboard rank of a player in one mode (the more wins the better, with some variation per mode). */
-const fameRank = (name: string, wins: number, mode: FameMode) => Math.max(1, Math.round((40000 / (wins + 20)) * (0.6 + (hash(name + mode) % 80) / 100)))
+const fameRank = (name: string, wins: number, mode: FameMode, period: FamePeriod = 'all') => Math.max(1, Math.round((40000 / (wins + 20)) * (0.6 + (hash(name + mode + (period === 'all' ? '' : period)) % 80) / 100)))
 /** Sample rating shown next to the rank (Team Winscore is a score, the others are Elo-like ratings). */
-const fameValue = (rank: number, mode: FameMode) => (mode === 'team' ? Math.round(60000 / (rank + 5)) : Math.round(2600 - (mode === 'ffa' ? 0 : mode === 'duel' ? 40 : 90) - 250 * Math.log10(rank)))
+const fameValue = (rank: number, mode: FameMode, period: FamePeriod = 'all') => (mode === 'team' ? Math.round((60000 * PERIOD_SHARE[period]) / (rank + 5)) : Math.round(2600 - (mode === 'ffa' ? 0 : mode === 'duel' ? 40 : 90) - 250 * Math.log10(rank)))
 const FAME_OWN = 'border-sky-400/40 bg-sky-500/10'
 
 /** Chat of a clan or community: members and followers write, everyone can read. Messages go through the same word filter as clan names. */
-function ClanChat({ de, clan, canWrite, sent, onSend }: { de: boolean; clan: DemoClan; canWrite: boolean; sent: ChatMsg[]; onSend: (text: string) => void }) {
+function ClanChat({ de, clan, fresh, canWrite, sent, onSend }: { de: boolean; clan: DemoClan; fresh: boolean; canWrite: boolean; sent: ChatMsg[]; onSend: (text: string) => void }) {
   const [text, setText] = useState('')
   const [emojis, setEmojis] = useState(false)
   const endRef = useRef<HTMLDivElement>(null)
   const names = clan.roster.map((m) => m.name)
-  const seed: ChatMsg[] = (de ? CHAT_SEED.de : CHAT_SEED.en).map((t, i) => ({ name: names[i % Math.max(1, names.length)] ?? 'Player', text: t, at: `18:${String(5 + i * 7).padStart(2, '0')}` }))
+  const seed: ChatMsg[] = fresh ? [] : (de ? CHAT_SEED.de : CHAT_SEED.en).map((t, i) => ({ name: names[i % Math.max(1, names.length)] ?? 'Player', text: t, at: `18:${String(5 + i * 7).padStart(2, '0')}` }))
   const all = [...seed, ...sent]
   const clean = text.trim()
   const blocked = clean !== '' && hasForbiddenWord(clean)
@@ -286,6 +306,7 @@ function ClanChat({ de, clan, canWrite, sent, onSend }: { de: boolean; clan: Dem
   return (
     <Card className="flex flex-col overflow-hidden">
       <div className="max-h-[26rem] min-h-[16rem] space-y-3 overflow-y-auto p-5" aria-label="Chat">
+        {all.length === 0 && <p className="py-10 text-center text-sm text-zinc-500">{de ? 'Noch keine Nachrichten. Schreib die erste!' : 'No messages yet. Write the first one!'}</p>}
         {all.map((m, i) => (
           <div key={i}>
             <p className="text-sm">
@@ -500,7 +521,7 @@ function ImageEditor({ what, src, de, onSave, onCancel }: { what: 'logo' | 'bann
 }
 
 /** "Create a clan": every requirement is shown up front and checked live (also against every clan and community that exists). */
-function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; wallet: number; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
+function CreateClanDialog({ de, taken, currentClan, cooldown, wallet, onCreate, onCancel }: { de: boolean; taken: DemoClan[]; currentClan: string | null; cooldown: number; wallet: number; onCreate: (c: DemoClan) => void; onCancel: () => void }) {
   const [name, setName] = useState('')
   const [tag, setTag] = useState('')
   const [open, setOpen] = useState(true)
@@ -515,7 +536,7 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
   const tagClean = !hasForbiddenWord(tag)
   const notInClan = currentClan == null
   const canPay = wallet >= CREATE_COST
-  const ok = notInClan && canPay && nameLenOk && !nameTaken && nameClean && tagFormatOk && !tagTaken && tagClean
+  const ok = notInClan && cooldown === 0 && canPay && nameLenOk && !nameTaken && nameClean && tagFormatOk && !tagTaken && tagClean
 
   /** One line of the checklist: grey until the field is touched, then green or red. */
   const rule = (good: boolean, text: string, touched: boolean) => (
@@ -561,6 +582,7 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
           <Label>{de ? 'Voraussetzungen' : 'Requirements'}</Label>
           <ul className="space-y-1">
             {rule(notInClan, de ? 'Du bist in keinem Clan (ein Spieler kann nur in einem Clan sein)' : 'You are in no clan (a player can only be in one clan)', true)}
+            {cooldown > 0 && rule(false, de ? `Keine Clan-Wartezeit (noch ${cooldown} ${cooldown === 1 ? 'Tag' : 'Tage'})` : `No clan cooldown (${cooldown} ${cooldown === 1 ? 'day' : 'days'} left)`, true)}
             {rule(canPay, de ? `${CREATE_COST} Plutonium (du hast ${fmtNum(wallet)})` : `${CREATE_COST} Plutonium (you have ${fmtNum(wallet)})`, true)}
             {rule(nameLenOk, de ? `Name: ${NAME_MIN} bis ${NAME_MAX} Zeichen` : `Name: ${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
             {rule(tagFormatOk, de ? 'Kürzel: 2 bis 5 Zeichen, nur Buchstaben und Zahlen' : 'Tag: 2 to 5 characters, letters and numbers only', tag.length > 0)}
@@ -966,6 +988,54 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
           </Card>
         )}
 
+        {(() => {
+          const rows: [string, boolean[]][] = isClan
+            ? [
+                [de ? 'Chat schreiben und spenden' : 'Write in chat and donate', [true, true, true]],
+                [de ? 'Beitrittsanfragen bearbeiten' : 'Handle join requests', [true, true, false]],
+                [de ? 'Mitglieder-Plätze kaufen' : 'Buy member slots', [true, true, false]],
+                [de ? 'Regeln und Voraussetzungen ändern' : 'Change rules and requirements', [true, false, false]],
+                [de ? 'Cap-Steuer ändern' : 'Change cap tax', [true, false, false]],
+                [de ? 'Logo und Banner ändern' : 'Change logo and banner', [true, false, false]],
+              ]
+            : [
+                [de ? 'Chat schreiben' : 'Write in chat', [true, true]],
+                [de ? 'Cap-Steuer ändern' : 'Change cap tax', [true, false]],
+                [de ? 'Logo und Banner ändern' : 'Change logo and banner', [true, false]],
+                [de ? 'YouTube- und Twitch-Link ändern' : 'Change YouTube and Twitch links', [true, false]],
+              ]
+          const heads = isClan ? ['Leader', 'Officer', de ? 'Mitglied' : 'Member'] : ['Leader', 'Follower']
+          return (
+            <Card className="space-y-3 p-5">
+              <Label>{de ? 'Rollen und Rechte' : 'Roles and permissions'}</Label>
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
+                    <th className="pb-2 text-left font-bold" />
+                    {heads.map((h) => (
+                      <th key={h} className="pb-2 text-center font-bold">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(([what, perms]) => (
+                    <tr key={what} className="border-t border-white/10">
+                      <td className="py-2 pr-3 text-zinc-200">{what}</td>
+                      {perms.map((ok, i) => (
+                        <td key={i} className={`py-2 text-center font-bold ${ok ? 'text-emerald-400' : 'text-zinc-600'}`} aria-label={ok ? (de ? 'erlaubt' : 'allowed') : de ? 'nicht erlaubt' : 'not allowed'}>
+                          {ok ? '✓' : '–'}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          )
+        })()}
+
         {isLeader && !isClan && (
           <Card className="space-y-3 p-5">
             <label className="block space-y-2">
@@ -1081,6 +1151,7 @@ export default function DevClans() {
   const [reporting, setReporting] = useState(false)
   const [applying, setApplying] = useState(false)
   const [fameMode, setFameMode] = useState<FameMode>('ffa')
+  const [famePeriod, setFamePeriod] = useState<FamePeriod>('all')
   const [chats, setChats] = useState<Record<string, ChatMsg[]>>(readChats)
   const [applications, setApplications] = useState<Record<string, Application>>(readApplications)
   const [toast, setToast] = useState<string | null>(null)
@@ -1092,7 +1163,7 @@ export default function DevClans() {
   const [donTab, setDonTab] = useState<'recent' | 'top' | 'payouts'>('recent')
   const [donFilter, setDonFilter] = useState<'all' | 'caps' | 'plutonium'>('all')
   const [commFilter, setCommFilter] = useState<'all' | 'nation' | 'creator' | 'other'>('all')
-  const [clanFilter, setClanFilter] = useState<'all' | 'open' | 'invite'>('all')
+  const [clanFilter, setClanFilter] = useState<'all' | 'eligible' | 'open' | 'invite'>('all')
   /** Sort order of the lists: Elo (clans) / name (communities) unless changed. */
   const [listSort, setListSort] = useState<'default' | 'members' | 'plutonium' | 'caps' | 'name'>('default')
   const [sortBy, setSortBy] = useState<'role' | 'name' | 'wins'>('role')
@@ -1225,7 +1296,7 @@ export default function DevClans() {
       return section === 'clan' ? (b.elo ?? START_ELO) - (a.elo ?? START_ELO) : 0 // default: Elo for clans, A-Z for communities (they have no Elo)
     }
     return allClans
-      .filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (section !== 'clan' || clanFilter === 'all' || (clanFilter === 'open' ? c.open : !c.open)) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
+      .filter((c) => c.kind === section && (view === 'mine' ? mine(c) : true) && (section !== 'community' || commFilter === 'all' || c.type === commFilter) && (section !== 'clan' || clanFilter === 'all' || (clanFilter === 'eligible' ? reqChecks(clanState[c.tag]?.reqs ?? c.reqs ?? {}, false).every((x) => x.ok) : clanFilter === 'open' ? c.open : !c.open)) && (!q || c.tag.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)))
       .sort((a, b) => by(a, b) || a.name.localeCompare(b.name))
   }, [allClans, section, view, query, member, commFilter, clanFilter, listSort, clanState])
 
@@ -1238,20 +1309,7 @@ export default function DevClans() {
   const rulesOf = (c: DemoClan) => clanState[c.tag]?.rules ?? c.rules ?? []
   const reqsOf = (c: DemoClan): ClanReqs => clanState[c.tag]?.reqs ?? c.reqs ?? {}
   /** The requirements of a clan, checked against the viewer. */
-  const checksOf = (c: DemoClan) => {
-    const r = reqsOf(c)
-    const out: { id: string; text: string; ok: boolean }[] = []
-    if (r.minWins) out.push({ id: 'wins', ok: VIEWER.wins >= r.minWins, text: de ? `Mindestens ${fmtNum(r.minWins)} Siege (du hast ${fmtNum(VIEWER.wins)})` : `At least ${fmtNum(r.minWins)} wins (you have ${fmtNum(VIEWER.wins)})` })
-    if (r.minPrestige || r.minLevel) {
-      // prestige counts first: the level starts over with every prestige
-      const needP = r.minPrestige ?? 0
-      const needL = r.minLevel ?? 0
-      const ok = VIEWER.prestige > needP || (VIEWER.prestige === needP && VIEWER.level >= needL)
-      const show = (p: number, l: number) => (p > 0 ? `Prestige ${p}${l > 0 || p === 0 ? `, Level ${l}` : ''}` : `Level ${l}`)
-      out.push({ id: 'level', ok, text: de ? `Mindestens ${show(needP, needL)} (du hast ${show(VIEWER.prestige, VIEWER.level)})` : `At least ${show(needP, needL)} (you have ${show(VIEWER.prestige, VIEWER.level)})` })
-    }
-    return out
-  }
+  const checksOf = (c: DemoClan) => reqChecks(reqsOf(c), de)
   const taxOf = (c: DemoClan): CapTax => clanState[c.tag]?.tax ?? c.tax ?? NO_TAX
   const channelsOf = (c: DemoClan) => clanState[c.tag]?.channels ?? c.channels
   const plutoniumOf = (c: DemoClan) => c.plutonium + (clanState[c.tag]?.plutonium ?? 0)
@@ -1259,15 +1317,17 @@ export default function DevClans() {
   const countWord = (kind: ClanKind) => (kind === 'community' ? 'followers' : 'members')
 
   /** Joining. A player can be in ONE clan only; communities can be followed without limit. */
+  const cooldownDays = member.leftAt ? Math.max(0, Math.ceil((member.leftAt + COOLDOWN_DAYS * DAY_MS - Date.now()) / DAY_MS)) : 0
   const join = (c: DemoClan) => {
     setMember((m) => {
       if (c.kind === 'clan' && m.clan) return m
+      if (c.kind === 'clan' && cooldownDays > 0) return m
       if (c.kind === 'clan' && c.members >= (slotsOf(c) ?? CLAN_LIMIT)) return m
       if (!c.open) return m.requests.includes(c.tag) ? m : { ...m, requests: [...m.requests, c.tag] }
       return c.kind === 'clan' ? { ...m, clan: { tag: c.tag, role: 'member' } } : { ...m, communities: [...m.communities, c.tag] }
     })
   }
-  const leave = (c: DemoClan) => setMember((m) => (c.kind === 'clan' ? { ...m, clan: null } : { ...m, communities: m.communities.filter((t) => t !== c.tag), leads: m.leads.filter((t) => t !== c.tag) }))
+  const leave = (c: DemoClan) => setMember((m) => (c.kind === 'clan' ? { ...m, clan: null, leftAt: Date.now() } : { ...m, communities: m.communities.filter((t) => t !== c.tag), leads: m.leads.filter((t) => t !== c.tag) }))
 
   const setCustom = (t: string, patch: Custom | null) =>
     setCustoms((prev) => {
@@ -1313,15 +1373,16 @@ export default function DevClans() {
 
   // ── donations tab ──
   type Donation = { name: string; id: number; verified: boolean; date: string; amount: number; kind: 'caps' | 'plutonium' }
+  const fresh = clan?.kind === 'clan' && clan.members <= 1 && clan.roster.every((m) => m.wins === 0)
   const donations = useMemo<Donation[]>(() => {
-    if (!clan) return []
+    if (!clan || fresh) return []
     return clan.roster.flatMap((m, i) => {
       const base = { name: m.name, id: (hash(m.name) % 9000) + 1000, verified: i % 2 === 0 }
       const rows: Donation[] = [{ ...base, date: `7.12.2026 ${String(16 - i).padStart(2, '0')}:0${i % 6}`, amount: 400 + (hash(m.name) % 14) * 450, kind: 'caps' }]
       if (i % 3 === 0) rows.push({ ...base, date: `6.12.2026 2${i % 4}:1${i % 6}`, amount: 5 + (hash(m.name) % 9) * 5, kind: 'plutonium' })
       return rows
     })
-  }, [clan])
+  }, [clan, fresh])
   const donationRows = useMemo<Donation[]>(() => {
     const rows =
       donTab === 'recent'
@@ -1482,6 +1543,7 @@ export default function DevClans() {
                     {section === 'clan' ? (
                       <select value={clanFilter} onChange={(e) => setClanFilter(e.target.value as typeof clanFilter)} className={selectCls} aria-label={de ? 'Filter' : 'Filter'}>
                         <option value="all">{de ? 'Alle Clans' : 'All clans'}</option>
+                        <option value="eligible">{de ? 'Ich erfülle die Voraussetzungen' : 'I meet the requirements'}</option>
                         <option value="open">{de ? 'Offen' : 'Open'}</option>
                         <option value="invite">{de ? 'Nur auf Einladung' : 'Invite only'}</option>
                       </select>
@@ -1744,14 +1806,17 @@ export default function DevClans() {
                       const inOtherClan = clan.kind === 'clan' && member.clan != null && member.clan.tag !== clan.tag
                       const requested = member.requests.includes(clan.tag)
                       const unmet = clan.kind === 'clan' && !myRole && checksOf(clan).some((c) => !c.ok)
-      const blocked = !myRole && (inOtherClan || full || requested || unmet)
+      const onCooldown = clan.kind === 'clan' && !myRole && !inOtherClan && cooldownDays > 0
+      const blocked = !myRole && (inOtherClan || full || requested || unmet || onCooldown)
                       const label = myRole
                         ? clan.kind === 'clan'
                           ? de ? 'Clan verlassen' : 'Leave clan'
                           : de ? 'Nicht mehr folgen' : 'Unfollow'
                         : inOtherClan
                           ? de ? `Du bist schon in [${member.clan!.tag}]` : `You are already in [${member.clan!.tag}]`
-                          : full
+                          : onCooldown
+                            ? de ? `Wartezeit: noch ${cooldownDays} ${cooldownDays === 1 ? 'Tag' : 'Tage'}` : `Cooldown: ${cooldownDays} ${cooldownDays === 1 ? 'day' : 'days'} left`
+                            : full
                             ? de ? `Clan ist voll (${limit} / ${limit})` : `Clan is full (${limit} / ${limit})`
                             : requested
                               ? de ? 'Bewerbung gesendet' : 'Application sent'
@@ -1771,6 +1836,7 @@ export default function DevClans() {
                           >
                             {label}
                           </button>
+                          {myRole && clan.kind === 'clan' && <p className="text-center text-xs text-zinc-500">{de ? `Nach dem Verlassen kannst du ${COOLDOWN_DAYS} Tage lang keinem Clan beitreten und keinen Clan erstellen.` : `After leaving you cannot join or create a clan for ${COOLDOWN_DAYS} days.`}</p>}
                         </div>
                       )
                     })()}
@@ -1788,7 +1854,7 @@ export default function DevClans() {
                 {/* ── members / followers ── */}
                 {tab === 'members' && (
                   <>
-                    {(isLeader || myRole === 'officer') && clan.kind === 'clan' && (
+                    {(isLeader || myRole === 'officer') && clan.kind === 'clan' && !fresh && (
                       <button type="button" className="flex w-full items-center gap-4 rounded-xl border border-amber-600/40 bg-amber-950/30 p-4 text-left hover:bg-amber-950/50">
                         <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-amber-900/50 text-amber-400">
                           <Icon d={ICON.userPlus} />
@@ -1825,8 +1891,8 @@ export default function DevClans() {
                       </div>
                       <div className="space-y-3">
                         {roster.map((m, i) => {
-                          const l = lossesOf(m)
-                          const pct = Math.round((m.wins / (m.wins + l)) * 100)
+                          const l = m.wins === 0 ? 0 : lossesOf(m)
+                          const pct = m.wins + l === 0 ? 0 : Math.round((m.wins / (m.wins + l)) * 100)
                           return (
                             <div key={m.name} className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3">
                               <div className="flex items-center gap-3">
@@ -1853,8 +1919,8 @@ export default function DevClans() {
                               {expanded &&
                                 (['FFA', 'Team', 'Ranked'] as const).map((mode, k) => {
                                   const w = Math.round(m.wins * [0.5, 0.3, 0.2][k])
-                                  const lo = Math.max(1, Math.round(l * [0.5, 0.3, 0.2][k]))
-                                  const p = Math.round((w / (w + lo)) * 100)
+                                  const lo = l === 0 ? 0 : Math.max(1, Math.round(l * [0.5, 0.3, 0.2][k]))
+                                  const p = w + lo === 0 ? 0 : Math.round((w / (w + lo)) * 100)
                                   return (
                                     <div key={mode} className="mt-1.5 flex items-center gap-3 pl-6 text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                                       <span className="w-12">{mode}</span>
@@ -1878,7 +1944,8 @@ export default function DevClans() {
                 )}
 
                 {/* ── game history ── */}
-                {tab === 'games' && (
+                {tab === 'games' && fresh && <p className="py-16 text-center text-sm text-zinc-500">{de ? 'Noch keine Spiele. Sobald dein Clan zusammen spielt, erscheinen sie hier.' : 'No games yet. Once your clan plays together, they show up here.'}</p>}
+                {tab === 'games' && !fresh && (
                   <>
                     <Segmented
                       value={gameFilter}
@@ -1929,10 +1996,22 @@ export default function DevClans() {
                     <div className="flex justify-center">
                       <Segmented<FameMode> small value={shownFame} onChange={setFameMode} items={clan.kind === 'clan' ? FAME_MODES : FAME_MODES.filter(([k]) => k !== 'clan')} />
                     </div>
+                    <div className="flex justify-center">
+                      <Segmented<FamePeriod>
+                        small
+                        value={famePeriod}
+                        onChange={setFamePeriod}
+                        items={[
+                          ['week', de ? 'Woche' : 'Week'],
+                          ['month', de ? 'Monat' : 'Month'],
+                          ['all', de ? 'Gesamt' : 'All time'],
+                        ]}
+                      />
+                    </div>
                     {(() => {
                       if (shownFame === 'clan') {
                         // the Elo the clan earned above the start value, split between the players by their wins (sample numbers, the parts add up to the clan's Elo)
-                        const total = Math.max(0, (clan.elo ?? START_ELO) - START_ELO)
+                        const total = Math.round(Math.max(0, (clan.elo ?? START_ELO) - START_ELO) * PERIOD_SHARE[famePeriod])
                         const weight = clan.roster.map((m) => m.wins + 1)
                         const sum = weight.reduce((x, y) => x + y, 0)
                         const parts = weight.map((w) => Math.floor((total * w) / sum))
@@ -1960,8 +2039,8 @@ export default function DevClans() {
                       }
                       const rows = clan.roster
                         .map((m) => {
-                          const rank = fameRank(m.name, m.wins, shownFame)
-                          return { name: m.name, id: (hash(m.name) % 9000) + 1000, rank, value: fameValue(rank, shownFame) }
+                          const rank = fameRank(m.name, m.wins, shownFame, famePeriod)
+                          return { name: m.name, id: (hash(m.name) % 9000) + 1000, rank, value: fameValue(rank, shownFame, famePeriod) }
                         })
                         .filter((r) => r.rank <= 1000)
                         .sort((a, b) => a.rank - b.rank)
@@ -1990,6 +2069,7 @@ export default function DevClans() {
                   <ClanChat
                     de={de}
                     clan={clan}
+                    fresh={fresh}
                     canWrite={!!myRole}
                     sent={chats[clan.tag] ?? []}
                     onSend={(text) => {
@@ -2035,6 +2115,7 @@ export default function DevClans() {
                       ]}
                     />
                     <div className="space-y-3">
+                      {donationRows.length === 0 && <p className="py-10 text-center text-sm text-zinc-500">{de ? 'Noch keine Spenden. Die erste Spende erscheint hier.' : 'No donations yet. The first donation shows up here.'}</p>}
                       {donationRows.map((d, i) => (
                         <div key={i} className="flex items-center justify-between rounded-xl border border-white/10 bg-white/[0.04] px-5 py-3.5">
                           <div>
@@ -2081,6 +2162,7 @@ export default function DevClans() {
           de={de}
           taken={allClans}
           currentClan={member.clan?.tag ?? null}
+          cooldown={cooldownDays}
           wallet={wallet}
           onCancel={() => setCreating(false)}
           onCreate={(c) => {

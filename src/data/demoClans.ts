@@ -20,6 +20,7 @@ export interface DemoClan {
   /** Clans are capped at 100 members, communities have no limit. */
   members: number
   open: boolean
+  /** At most 5 clans and 5 communities can be boosted at the same time (BOOST_MAX); they are listed in the boosted block on top. */
   boosted: boolean
   plutonium: number
   caps: number
@@ -45,6 +46,8 @@ export interface DemoClan {
   roster: DemoMember[]
 }
 
+/** Maximum number of boosted clans (and of boosted communities) at the same time. */
+export const BOOST_MAX = 5
 export const CLAN_LIMIT = 100
 /** A new clan starts with this Elo. */
 export const START_ELO = 1000
@@ -421,7 +424,7 @@ export const DEMO_CLANS: DemoClan[] = [
     slots: 40,
     tax: { percent: 1, period: 'month' },
     open: true,
-    boosted: true,
+    boosted: false,
     plutonium: 420,
     caps: 31200,
     elo: 1100,

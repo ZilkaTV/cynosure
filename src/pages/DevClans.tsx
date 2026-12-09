@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { CLAN_LIMIT, CREATE_COST, DEMO_CLANS, LOOK_COST, NO_TAX, START_ELO, TAX_MAX, VIEWER, type CapTax, type ClanReqs, type ClanRule, type TaxPeriod, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
+import { BOOST_MAX, CLAN_LIMIT, CREATE_COST, DEMO_CLANS, LOOK_COST, NO_TAX, START_ELO, TAX_MAX, VIEWER, type CapTax, type ClanReqs, type ClanRule, type TaxPeriod, SLOT_START, SLOT_STEP, UPGRADE_COST, type ClanKind, type DemoClan, type DemoMember } from '../data/demoClans'
 import { useLanguage } from '../i18n/LanguageContext'
 import { hasForbiddenWord } from '../lib/clanNameFilter'
 
@@ -565,6 +565,7 @@ function CreateClanDialog({ de, taken, currentClan, wallet, onCreate, onCancel }
             {rule(nameLenOk, de ? `Name: ${NAME_MIN} bis ${NAME_MAX} Zeichen` : `Name: ${NAME_MIN} to ${NAME_MAX} characters`, name.length > 0)}
             {rule(tagFormatOk, de ? 'Kürzel: 2 bis 5 Zeichen, nur Buchstaben und Zahlen' : 'Tag: 2 to 5 characters, letters and numbers only', tag.length > 0)}
           </ul>
+          <p className="pt-1 text-sm text-amber-300">{de ? 'Name und Kürzel können nach dem Erstellen nicht mehr geändert werden.' : 'Name and tag cannot be changed after creating the clan.'}</p>
         </Card>
 
         <div className="space-y-2">
@@ -1546,8 +1547,8 @@ export default function DevClans() {
                       </button>
                     )
                   }
-                  const featured = view === 'browse' ? list.filter((c) => c.boosted) : []
-                  const rest = view === 'browse' ? list.filter((c) => !c.boosted) : list
+                  const featured = view === 'browse' ? list.filter((c) => c.boosted).slice(0, BOOST_MAX) : []
+                  const rest = view === 'browse' ? list.filter((c) => !featured.includes(c)) : list
                   return (
                     <>
                       {featured.length > 0 && (

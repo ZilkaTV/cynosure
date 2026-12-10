@@ -23,6 +23,13 @@ I built a clickable prototype of the proposed clan and community windows (sample
 
 It is a design reference, not code to merge (the prototype is React, the client uses Lit). It was built with the help of an AI coding assistant (Claude Code) under my direction. I will only write code for parts you approve.
 
+### Communities (a separate system next to clans)
+- **Follow instead of join:** no member limit, any number of communities per player.
+- **Types:** Nations, Creator (with YouTube / Twitch links) and Others, with a filter in the browser.
+- **No Elo.** Communities are locked out of clan wars and the clan map and get their own **community map** instead.
+- They have their own boosted block (max. 5), a cap tax, and chat and Hall of Fame for followers only.
+- The owner manages tax, logo, banner and links.
+
 Suggested order, each part works on its own:
 1. Browser: sort, filter, boosted block, Elo column (needs clan Elo from the backend)
 2. Create dialog checklist, fixed name and tag, 7-day cooldown with a confirmation when leaving
@@ -41,6 +48,8 @@ Questions for the maintainers:
 ---
 
 ## Screenshots
+
+### Clans
 
 **Clan browser: sort, filter, boosted block**
 ![Clan browser: sort, filter, boosted block](https://raw.githubusercontent.com/ZilkaTV/cynosure/master/docs/images/clan-proposal/01-browser.jpg)
@@ -62,6 +71,14 @@ Questions for the maintainers:
 
 **Manage: requirements and roles / permissions**
 ![Manage: requirements and roles / permissions](https://raw.githubusercontent.com/ZilkaTV/cynosure/master/docs/images/clan-proposal/07-roles.jpg)
+
+### Communities
+
+**Community browser: boosted block, filter, no Elo**
+![Community browser: boosted block, filter, no Elo](https://raw.githubusercontent.com/ZilkaTV/cynosure/master/docs/images/clan-proposal/08-communities.jpg)
+
+**Creator community: YouTube and Twitch, followers, cap tax**
+![Creator community: YouTube and Twitch, followers, cap tax](https://raw.githubusercontent.com/ZilkaTV/cynosure/master/docs/images/clan-proposal/09-community.jpg)
 
 ---
 

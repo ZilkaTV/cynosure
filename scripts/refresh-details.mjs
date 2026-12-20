@@ -44,11 +44,14 @@ const RECENT_DETAIL_COUNT = 20
 // that a member's own browser could see fine on OpenFront directly).
 // Widened substantially now that there's no real ceiling to respect other
 // than "don't run forever" - still finite, just no longer the bottleneck.
-const TIME_BUDGET_MS = 300_000
+// Raised 300s -> 660s / 240s -> 540s (2026-12-20): with ~150 members and one 1.2 s-paced request per page, one pass over everybody needs about 6 minutes, so
+// the old 240 s scan cut off 4-24 members in EVERY run (new games of those members arrived hours late). The workflow queues runs (no overlap), so a longer
+// run only delays the next start.
+const TIME_BUDGET_MS = 660_000
 // Leaves headroom under TIME_BUDGET_MS for the detail-fetch loop and the
 // summary log itself - both share the same startedAt clock, so this isn't
 // "on top of" the detail budget, it's a checkpoint partway through it.
-const SCAN_TIME_BUDGET_MS = 240_000
+const SCAN_TIME_BUDGET_MS = 540_000
 // How many members are scanned concurrently (see the worker-pool loop
 // below). Dropped 5 -> 2 -> 1 (fully sequential) after confirming directly,
 // twice: this isn't actually about total sustained volume or which IP is

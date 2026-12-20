@@ -16,6 +16,19 @@ describe('fetchPlayerGamesBatch when /api/member-games fails', () => {
     })
     await expect(fetchPlayerGamesBatch(['FAIL0003'])).rejects.toThrow('member_games_unreachable')
   })
+  it('asks in chunks, the Worker refuses more than 150 ids per request (151 members made every roster build fail)', async () => {
+    const sizes: number[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      const ids = decodeURIComponent(url.split('ids=')[1]).split(',')
+      sizes.push(ids.length)
+      if (ids.length > 150) return new Response('{}', { status: 413 })
+      return new Response(JSON.stringify(Object.fromEntries(ids.map((id) => [id, []]))), { status: 200 })
+    })
+    const ids = Array.from({ length: 151 }, (_, i) => `ID${String(i).padStart(6, '0')}`)
+    const r = await fetchPlayerGamesBatch(ids)
+    expect(Object.keys(r)).toHaveLength(151)
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(150)
+  })
   it('still answers with the lists that exist (a member without a list is simply missing)', async () => {
     vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ OKAY0001: [{ gameId: 'g1', start: '2026-11-01T10:00:00.000Z', clanTag: 'CYN', result: 'victory' }] }), { status: 200 }))
     const r = await fetchPlayerGamesBatch(['OKAY0001', 'NONE0001'])

@@ -34,10 +34,9 @@ Clans today have no ranking, no way to see how active a clan is, no application 
 
 ### 5. Inside a clan (members only)
 - **Overview**, **Members** (wins/losses per mode, promote/demote for the leader), **Game history**, **Donations**.
-- **Chat** with an emoji picker that uses the in-game emojis. Messages go through the same word filter as clan names.
 - **Hall of Fame** with FFA Rating, 1v1, 2v2, Team Winscore and Clan Elo, for week / month / all time. It shows the **top 10** and, if you are not in it, **you below with your own number**.
 - **Clan log:** who joined, who left, every rank change (who changed it, from → to), filterable.
-- Chat, Hall of Fame and the clan log are **not public**: only members of that clan see them.
+- The Hall of Fame and the clan log are **not public**: only members of that clan see them.
 
 ### 6. Managing a clan
 - Member slots (+10 for 100 Plutonium, up to 100), logo and banner (unlocked once for 100 Plutonium each), **cap tax** (0–10 % per day / week / month), rules and requirements.
@@ -46,7 +45,7 @@ Clans today have no ranking, no way to see how active a clan is, no application 
 ### 7. Communities (a separate system next to clans)
 - Follow instead of join, no member limit, any number of communities per player. Types: **Nations**, **Creator** (YouTube/Twitch links), **Others**.
 - Communities have **no Elo** and are locked out of clan wars and the clan map; they get their own **community map** instead.
-- They can have a cap tax, a boosted block (max 5) and the same chat.
+- They can have a cap tax and a boosted block (max 5).
 
 ## Open questions for the maintainers
 1. Is the Elo of a clan meant to come from clan wars (#4942) or from all member games? The prototype uses sample numbers.
@@ -59,7 +58,7 @@ Clans today have no ranking, no way to see how active a clan is, no application 
 1. Browser: sort / filter / boosted block / Elo column (needs clan Elo from the backend).
 2. Create dialog checklist, immutable name and tag, 7-day cooldown.
 3. Rules, requirements and the application form.
-4. Members-only tabs: Hall of Fame (top 10 + you), clan log, chat.
+4. Members-only tabs: Hall of Fame (top 10 + you), clan log.
 5. Roles and permissions table (together with #6487).
 6. Communities (follow, no Elo, community map).
 

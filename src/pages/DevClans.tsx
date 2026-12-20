@@ -56,17 +56,6 @@ const nowText = () => {
   const p = (n: number) => String(n).padStart(2, '0')
   return `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`
 }
-const CHAT_STORE = 'cyn:demo-chat'
-/** A message in the chat of a clan or community. */
-type ChatMsg = { name: string; text: string; at: string }
-function readChats(): Record<string, ChatMsg[]> {
-  try {
-    const v = JSON.parse(localStorage.getItem(CHAT_STORE) ?? '{}')
-    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, ChatMsg[]>) : {}
-  } catch {
-    return {}
-  }
-}
 const LOG_STORE = 'cyn:demo-logs'
 /** The clan log: who joined, who left and every rank change inside the clan. */
 type LogKind = 'created' | 'join' | 'leave' | 'promote' | 'demote'
@@ -103,12 +92,6 @@ function seedLog(c: DemoClan): LogEntry[] {
     out.push({ kind: 'leave', name: n, at })
   })
   return out
-}
-/** The emojis OpenFront players use in a game (the in-game emoji wheel), without the rude gesture. */
-const GAME_EMOJIS = ['😀', '😊', '🥰', '😇', '😎', '😞', '🥺', '😭', '😱', '😡', '😈', '🤡', '🥱', '🫡', '👋', '👏', '✋', '🙏', '💪', '👍', '👎', '🫴', '🤌', '🤦‍♂️', '🤝', '🆘', '🕊️', '🏳️', '⏳', '🔥', '💥', '💀', '☢️', '⚠️', '↖️', '⬆️', '↗️', '👑', '🥇', '⬅️', '🎯', '➡️', '🥈', '🥉', '↙️', '⬇️', '↘️', '❤️', '💔', '💰', '⚓', '⛵', '🏡', '🛡️', '🏭', '🚂', '❓', '🐔', '🐀']
-const CHAT_SEED = {
-  de: ['gg alle zusammen', 'Hat jemand Lust auf eine Teams-Runde heute Abend?', 'Scrim um 20 Uhr, wer ist dabei?', 'Willkommen an die Neuen!', 'Bin dabei', 'Ich bringe noch zwei Leute mit'],
-  en: ['gg everyone', 'Anyone up for a Teams game tonight?', 'Scrim at 8pm, who is in?', 'Welcome to the new members!', "I'm in", "I'll bring two more people"],
 }
 const REPORTED_STORE = 'cyn:demo-reported'
 function readReported(): string[] {
@@ -320,69 +303,6 @@ const fameRank = (name: string, wins: number, mode: FameMode, period: FamePeriod
 /** Sample rating shown next to the rank (Team Winscore is a score, the others are Elo-like ratings). */
 const fameValue = (rank: number, mode: FameMode, period: FamePeriod = 'all') => (mode === 'team' ? Math.round((60000 * PERIOD_SHARE[period]) / (rank + 5)) : Math.round(2600 - (mode === 'ffa' ? 0 : mode === 'duel' ? 40 : 90) - 250 * Math.log10(rank)))
 const FAME_OWN = 'border-sky-400/40 bg-sky-500/10'
-
-/** Chat of a clan or community: members and followers write, everyone can read. Messages go through the same word filter as clan names. */
-function ClanChat({ de, clan, fresh, canWrite, sent, onSend }: { de: boolean; clan: DemoClan; fresh: boolean; canWrite: boolean; sent: ChatMsg[]; onSend: (text: string) => void }) {
-  const [text, setText] = useState('')
-  const [emojis, setEmojis] = useState(false)
-  const endRef = useRef<HTMLDivElement>(null)
-  const names = clan.roster.map((m) => m.name)
-  const seed: ChatMsg[] = fresh ? [] : (de ? CHAT_SEED.de : CHAT_SEED.en).map((t, i) => ({ name: names[i % Math.max(1, names.length)] ?? 'Player', text: t, at: `18:${String(5 + i * 7).padStart(2, '0')}` }))
-  const all = [...seed, ...sent]
-  const clean = text.trim()
-  const blocked = clean !== '' && hasForbiddenWord(clean)
-  useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: 'nearest' })
-  }, [sent.length])
-  const send = () => {
-    if (!clean || blocked) return
-    onSend(clean)
-    setText('')
-    setEmojis(false)
-  }
-  return (
-    <Card className="flex flex-col overflow-hidden">
-      <div className="max-h-[26rem] min-h-[16rem] space-y-3 overflow-y-auto p-5" aria-label="Chat">
-        {all.length === 0 && <p className="py-10 text-center text-sm text-zinc-500">{de ? 'Noch keine Nachrichten. Schreib die erste!' : 'No messages yet. Write the first one!'}</p>}
-        {all.map((m, i) => (
-          <div key={i}>
-            <p className="text-sm">
-              <span className={`font-bold ${m.name === 'Zilka' ? 'text-emerald-400' : 'text-sky-300'}`}>{m.name}</span>
-              <span className="ml-2 text-[11px] text-zinc-500">{m.at}</span>
-            </p>
-            <p className="text-sm text-zinc-200">{m.text}</p>
-          </div>
-        ))}
-        <div ref={endRef} />
-      </div>
-      {emojis && canWrite && (
-        <div className="grid grid-cols-10 gap-1 border-t border-white/10 p-3 sm:grid-cols-12" aria-label="Emojis">
-          {GAME_EMOJIS.map((e) => (
-            <button key={e} type="button" onClick={() => setText((t) => (t + e).slice(0, 200))} className="flex h-9 items-center justify-center rounded-lg text-xl hover:bg-white/10">
-              {e}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="flex gap-3 border-t border-white/10 p-4">
-        <button type="button" disabled={!canWrite} onClick={() => setEmojis((v) => !v)} aria-label="Emoji" aria-pressed={emojis} className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border text-2xl disabled:opacity-40 ${emojis ? 'border-sky-400/60 bg-sky-500/10' : 'border-white/10 bg-white/5 hover:bg-white/10'}`}>
-          😀
-        </button>
-        <input
-          value={text}
-          onChange={(e) => setText(e.target.value.slice(0, 200))}
-          onKeyDown={(e) => e.key === 'Enter' && send()}
-          disabled={!canWrite}
-          placeholder={canWrite ? (de ? 'Nachricht schreiben …' : 'Write a message …') : clan.kind === 'clan' ? (de ? 'Tritt dem Clan bei, um zu schreiben' : 'Join the clan to chat') : de ? 'Folge der Community, um zu schreiben' : 'Follow the community to chat'}
-          className={`${inputCls} ${blocked ? 'border-red-500/70' : 'border-white/10'}`}
-        />
-        <button type="button" disabled={!canWrite || !clean || blocked} onClick={send} className={`${btnPrimary} shrink-0 px-6`} style={{ backgroundColor: BLUE }}>
-          {de ? 'Senden' : 'Send'}
-        </button>
-      </div>
-    </Card>
-  )
-}
 
 function Pill({ children, tone }: { children: ReactNode; tone: 'blue' | 'green' | 'red' | 'gray' | 'gold' }) {
   const cls =
@@ -1029,7 +949,7 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
         {(() => {
           const rows: [string, boolean[]][] = isClan
             ? [
-                [de ? 'Chat schreiben und spenden' : 'Write in chat and donate', [true, true, true]],
+                [de ? 'Spenden' : 'Donate', [true, true, true]],
                 [de ? 'Beitrittsanfragen bearbeiten' : 'Handle join requests', [true, true, false]],
                 [de ? 'Mitglieder-Plätze kaufen' : 'Buy member slots', [true, true, false]],
                 [de ? 'Regeln und Voraussetzungen ändern' : 'Change rules and requirements', [true, false, false]],
@@ -1037,7 +957,6 @@ function ManageDialog({ de, clan, slots, plutonium, isLeader, rules, reqs, onRul
                 [de ? 'Logo und Banner ändern' : 'Change logo and banner', [true, false, false]],
               ]
             : [
-                [de ? 'Chat schreiben' : 'Write in chat', [true, true]],
                 [de ? 'Cap-Steuer ändern' : 'Change cap tax', [true, false]],
                 [de ? 'Logo und Banner ändern' : 'Change logo and banner', [true, false]],
                 [de ? 'YouTube- und Twitch-Link ändern' : 'Change YouTube and Twitch links', [true, false]],
@@ -1191,7 +1110,6 @@ export default function DevClans() {
   const [leaving, setLeaving] = useState(false)
   const [fameMode, setFameMode] = useState<FameMode>('ffa')
   const [famePeriod, setFamePeriod] = useState<FamePeriod>('all')
-  const [chats, setChats] = useState<Record<string, ChatMsg[]>>(readChats)
   const [logs, setLogs] = useState<Record<string, LogEntry[]>>(readLogs)
   const [logFilter, setLogFilter] = useState<'all' | 'join' | 'leave' | 'rank'>('all')
   const addLog = (tag: string, e: Omit<LogEntry, 'at'>) => setLogs((l) => ({ ...l, [tag]: [...(l[tag] ?? []), { ...e, at: Date.now() }].slice(-100) }))
@@ -1263,13 +1181,6 @@ export default function DevClans() {
       /* the demo just forgets */
     }
   }, [logs])
-  useEffect(() => {
-    try {
-      localStorage.setItem(CHAT_STORE, JSON.stringify(chats))
-    } catch {
-      /* the demo just forgets */
-    }
-  }, [chats])
   useEffect(() => {
     try {
       localStorage.setItem(APPLICATION_STORE, JSON.stringify(applications))
@@ -1408,8 +1319,8 @@ export default function DevClans() {
   const isLeader = myRole === 'leader'
   // communities have no Elo, so no Clan Elo category
   const shownFame: FameMode = clan?.kind === 'community' && fameMode === 'clan' ? 'ffa' : fameMode
-  // chat and Hall of Fame are internal: only members (followers of a community) see them
-  const tab = (!myRole && (rawTab === 'chat' || rawTab === 'fame' || rawTab === 'log')) || (rawTab === 'log' && clan?.kind !== 'clan') ? 'overview' : rawTab
+  // Hall of Fame and the clan log are internal: only members (followers of a community) see them; an old ?tab=chat link falls back to the overview
+  const tab = (!myRole && (rawTab === 'fame' || rawTab === 'log')) || (rawTab === 'log' && clan?.kind !== 'clan') || rawTab === 'chat' ? 'overview' : rawTab
   const activeNav = clan ? clan.kind : section
 
   const navItems: { label: string; id?: 'clan' | 'community' }[] = [{ label: de ? 'Spielen' : 'Play' }, { label: de ? 'Shop' : 'Store' }, { label: de ? 'Inventar' : 'Inventory' }, { label: de ? 'Rangliste' : 'Leaderboard' }, { label: 'Clans', id: 'clan' }, { label: 'Community', id: 'community' }]
@@ -1491,7 +1402,6 @@ export default function DevClans() {
             setWallet(DEFAULT_WALLET)
             setReported([])
             setApplications({})
-            setChats({})
             setLogs({})
           }}
           className="rounded px-2 py-0.5 hover:bg-white/10 hover:text-white"
@@ -1708,7 +1618,7 @@ export default function DevClans() {
                 items={[
                   ['overview', de ? 'Übersicht' : 'Overview'],
                   ['members', clan.kind === 'community' ? 'Follower' : de ? 'Mitglieder' : 'Members'],
-                  ...(myRole ? ([['chat', 'Chat'], ['fame', 'Hall of Fame'], ...(clan.kind === 'clan' ? [['log', de ? 'Clan-Log' : 'Clan log']] : [])] as [string, string][]) : []),
+                  ...(myRole ? ([['fame', 'Hall of Fame'], ...(clan.kind === 'clan' ? [['log', de ? 'Clan-Log' : 'Clan log']] : [])] as [string, string][]) : []),
                   ['games', de ? 'Spielverlauf' : 'Game history'],
                   ['donations', de ? 'Spenden' : 'Donations'],
                 ]}
@@ -2192,22 +2102,6 @@ export default function DevClans() {
                       )
                     })()}
                   </Card>
-                )}
-
-                {/* ── chat ── */}
-                {tab === 'chat' && (
-                  <ClanChat
-                    de={de}
-                    clan={clan}
-                    fresh={fresh}
-                    canWrite={!!myRole}
-                    sent={chats[clan.tag] ?? []}
-                    onSend={(text) => {
-                      const d = new Date()
-                      const at = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-                      setChats((c) => ({ ...c, [clan.tag]: [...(c[clan.tag] ?? []), { name: 'Zilka', text, at }].slice(-100) }))
-                    }}
-                  />
                 )}
 
                 {/* ── donations ── */}

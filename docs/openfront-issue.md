@@ -9,7 +9,7 @@ Make clans something players come back to: give them a ranking, a way to apply, 
 - Clan browser with sorting (Elo by default), filters and a boosted block (max. 5)
 - Clan Elo (start value 1500) and a members-only Hall of Fame
 - Applications with clan rules and requirements
-- Members-only chat and clan log (joins, leaves, rank changes)
+- Members-only clan log (joins, leaves, rank changes)
 - Clan management with cap tax, member slots and a clear roles table
 - Communities as a separate system: follow instead of join, no Elo, own community map
 
@@ -48,7 +48,7 @@ It is a design reference, not code to merge (the prototype is React, the client 
 
 ### Rules, requirements and applications
 - Clans set **rules** and **requirements** (wins, prestige / level, message to the leaders). Prestige counts before level.
-- A clan you are not in shows no chat, no Hall of Fame and no log.
+- A clan you are not in shows no Hall of Fame and no log.
 - Invite-only clans take a short application; it stays on the clan page and can be edited or withdrawn.
 
 **A clan you are not in**
@@ -72,11 +72,6 @@ It is a design reference, not code to merge (the prototype is React, the client 
 
 **Member list (leader view)**
 ![Member list (leader view)](https://raw.githubusercontent.com/ZilkaTV/cynosure/master/docs/images/clan-proposal/14-members.jpg)
-
-**Chat:** only for clan members, with the in-game emojis and the same word filter as clan names.
-
-**Clan chat**
-![Clan chat](https://raw.githubusercontent.com/ZilkaTV/cynosure/master/docs/images/clan-proposal/15-chat.jpg)
 
 **Hall of Fame:** FFA Rating, 1v1, 2v2, Team Winscore and Clan Elo, for week / month / all time. Top 10, and below it your own place if you are not in it. Clan Elo shows how much Elo each player earned for the clan.
 
@@ -117,7 +112,7 @@ It is a design reference, not code to merge (the prototype is React, the client 
 - **Follow instead of join:** no member limit, any number of communities per player.
 - **Types:** Nations, Creator (with YouTube / Twitch links) and Others.
 - **No Elo.** Communities are locked out of clan wars and the clan map and get their own **community map** instead.
-- Own boosted block (max. 5), cap tax, and chat and Hall of Fame for followers only.
+- Own boosted block (max. 5), cap tax, and a Hall of Fame for followers only.
 - The owner manages tax, logo, banner and links.
 
 **Community browser**
@@ -144,7 +139,7 @@ It is a design reference, not code to merge (the prototype is React, the client 
 1. Browser: sort, filter, boosted block, Elo column (needs clan Elo from the backend)
 2. Create dialog checklist, fixed name and tag, leave confirmation and cooldown
 3. Rules, requirements and applications
-4. Members-only tabs: Hall of Fame, clan log, chat
+4. Members-only tabs: Hall of Fame, clan log
 5. Roles and permissions (together with #6487)
 6. Communities
 

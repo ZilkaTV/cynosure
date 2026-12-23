@@ -304,6 +304,7 @@ export async function handleOverlay(request, env) {
     avatar: member ? avatarOf(id, member) : null,
     season: { '1v1': seasonOf('1v1'), '2v2': seasonOf('2v2') },
     career: player?.career ?? null,
+    currentSeason: seasons.current?.number ?? null,
     lastSeason,
     since,
     stale,

@@ -117,6 +117,7 @@ describe('GET /api/overlay', () => {
     const body = await (await handleOverlay(request(Date.now() - 3600_000 * 3), env(true, stored))).json()
     expect(body.lastSeason).toEqual({ number: 1, ladders: { '1v1': { rank: 13, rating: 2405, wins: 1, losses: 1 }, '2v2': null } })
     expect(body.season['1v1']).toEqual({ wins: 1, losses: 0 })
+    expect(body.currentSeason).toBe(2)
   })
 
   it('counts the place in a lost free-for-all', async () => {

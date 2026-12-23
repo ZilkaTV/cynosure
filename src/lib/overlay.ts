@@ -32,6 +32,8 @@ export interface OverlayData {
   avatar: string | null
   /** ranked wins and losses of the running season; null when not known (outside the clan and the top 100) */
   season: Record<Ladder, Record_ | null>
+  /** OpenFront's number of the running ranked season */
+  currentSeason?: number | null
   /** all-time ranked record */
   career: Record<Ladder, Record_> | null
   /** the last finished ranked season (OpenFront's number); rank and rating only for its top 250, wins only for members */
@@ -68,7 +70,7 @@ export interface OverlayOptions {
   frame: Frame
 }
 
-export const DEFAULT_OPTIONS: OverlayOptions = { style: 'classic', modes: MODES, period: 'today', last: 10, goal: {}, lang: 'en', opacity: 92, zoom: 1, name: '', rotate: 8, hide: [], pic: '', frame: 'jewel' }
+export const DEFAULT_OPTIONS: OverlayOptions = { style: 'classic', modes: MODES, period: 'today', last: 10, goal: {}, lang: 'en', opacity: 92, zoom: 1, name: '', rotate: 5, hide: [], pic: '', frame: 'jewel' }
 
 const GOAL_KEYS: [Rated, string][] = [['1v1', 'goal1'], ['2v2', 'goal2'], ['ffa', 'goalffa']]
 

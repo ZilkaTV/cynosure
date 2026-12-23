@@ -10,6 +10,7 @@ const deltaColor = (d: number) => (d > 0 ? 'text-emerald-400' : d < 0 ? 'text-ro
 const TEXT = {
   de: { today: 'Heute', stream: 'Stream', wr: 'Siegquote', goal: 'Ziel', left: 'noch', done: 'erreicht', unranked: 'nicht in Top 100', norating: 'noch ohne Rang', w: 'S', l: 'N' },
   en: { today: 'Today', stream: 'Stream', wr: 'Win rate', goal: 'Goal', left: 'to go', done: 'reached', unranked: 'not in top 100', norating: 'unrated', w: 'W', l: 'L' },
+  fr: { today: 'Aujourd’hui', stream: 'Live', wr: 'Victoires', goal: 'Objectif', left: 'restants', done: 'atteint', unranked: 'hors top 100', norating: 'sans rang', w: 'V', l: 'D' },
 }
 
 export default function OverlayView({ data, options: o }: { data: OverlayData; options: OverlayOptions }) {
@@ -36,7 +37,8 @@ function PanelOverlay({ data, options: o }: { data: OverlayData; options: Overla
     <div className="flex justify-center gap-[3px]">
       {s.last.map((g, i) => (
         <span key={i} className={`flex h-[18px] w-[30px] items-center justify-center rounded-[4px] text-[9px] font-extrabold leading-none text-white ${g.won ? 'bg-emerald-600' : 'bg-rose-600'}`}>
-          {MODE_LABEL[g.ladder]}
+          {/* a lost free-for-all shows the place instead */}
+          {g.place != null ? `#${g.place}` : MODE_LABEL[g.ladder]}
         </span>
       ))}
     </div>
@@ -165,7 +167,6 @@ function PanelOverlay({ data, options: o }: { data: OverlayData; options: Overla
     compact ? 'rounded-xl px-3 py-2' : 'rounded-2xl px-5 py-3',
     <div className="flex flex-col gap-1.5">
       <p className={`font-display font-bold leading-tight text-white ${compact ? 'text-base' : 'text-lg'}`}>
-        {!compact && <span className="mr-1.5 text-violet-300">[CYN]</span>}
         {name}
       </p>
       <div className="flex flex-col">{modeRows}</div>

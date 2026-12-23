@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { DEFAULT_OPTIONS, overlayQuery, parseOptions, summarize, tierIcon, type OverlayData } from './overlay'
+import { DEFAULT_OPTIONS, crestImage, discordPicture, overlayQuery, parseOptions, rankedTotals, seasonName, summarize, tierIcon, type OverlayData } from './overlay'
 // @ts-expect-error -- plain JS Worker module
-import { handleOverlay, pickSeasons, resetSeasonsCache } from '../../worker/overlay.js'
+import { OUTSIDERS_PER_MINUTE, handleOverlay, pickSeasons, placeIn, resetOverlayCaches } from '../../worker/overlay.js'
 
 const game = (gameId: string, minutesAgo: number, won: boolean, extra: Record<string, unknown> = {}) => ({
   gameId,
@@ -36,14 +36,24 @@ const request = (since: number) => new Request(`https://cynclan.com/api/overlay?
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  resetSeasonsCache()
+  resetOverlayCaches()
 })
 
 describe('overlay settings', () => {
   it('keeps the defaults out of the address and reads them back', () => {
     expect(overlayQuery(DEFAULT_OPTIONS)).toBe('')
-    const o = { ...DEFAULT_OPTIONS, style: 'banner' as const, modes: ['2v2' as const, 'ffa' as const], goal: { '2v2': 2000, ffa: 2400 }, opacity: 0 }
+    const o = { ...DEFAULT_OPTIONS, style: 'banner' as const, modes: ['ffa' as const, '2v2' as const], goal: { '2v2': 2000, ffa: 2400 }, opacity: 0, lang: 'fr' as const, hide: ['season' as const, 'games' as const], pic: 'https://cdn.discordapp.com/avatars/123456789/abc_123.png?size=256', frame: 'wings' as const }
     expect(parseOptions(new URLSearchParams(overlayQuery(o)))).toEqual(o)
+  })
+
+  it('takes pictures from Discord only', () => {
+    expect(discordPicture('https://cdn.discordapp.com/avatars/1/a.webp')).toBe('https://cdn.discordapp.com/avatars/1/a.webp')
+    for (const bad of ['https://example.com/a.png', 'http://cdn.discordapp.com/avatars/1/a.png', 'https://cdn.discordapp.com/attachments/1/a.png', 'javascript:alert(1)', null]) expect(discordPicture(bad)).toBe('')
+  })
+
+  it('names the seasons and picks the frame of a tier', () => {
+    expect([seasonName(1, 'de'), seasonName(1, 'fr'), seasonName(2, 'en'), seasonName(3, 'fr')]).toEqual(['Beta-Season', 'Saison bêta', 'Season 1', 'Saison 2'])
+    expect([crestImage('Diamond I'), crestImage('Grandmaster', 'laurel'), crestImage(null, 'wings')]).toEqual(['/overlay-crests/jewel/diamond.webp', '/overlay-crests/laurel/grandmaster.webp', '/overlay-crests/wings/none.webp'])
   })
 
   it('knows the pictures of the FFA tiers', () => {
@@ -58,6 +68,7 @@ describe('overlay settings', () => {
       name: 'Zilka',
       avatar: null,
       season: { '1v1': { wins: 0, losses: 0 }, '2v2': { wins: 0, losses: 0 } },
+      career: null,
       lastSeason: null,
       since: Date.parse('2026-12-23T00:00:00Z'),
       stale: false,
@@ -74,6 +85,10 @@ describe('overlay settings', () => {
     expect(summarize(data, DEFAULT_OPTIONS)).toMatchObject({ wins: 2, losses: 1, byMode: { '1v1': { wins: 1, losses: 0 }, '2v2': { wins: 0, losses: 1 }, ffa: { wins: 1, losses: 0 } } })
     expect(summarize(data, DEFAULT_OPTIONS).last.map((g) => g.ladder)).toEqual(['1v1', '2v2', 'ffa', '1v1'])
     expect(summarize(data, { ...DEFAULT_OPTIONS, modes: ['1v1', '2v2'] })).toMatchObject({ wins: 1, losses: 1 })
+    // without this season's record for one queue the all-time numbers are shown, and said so
+    const career = { '1v1': { wins: 30, losses: 10 }, '2v2': { wins: 3, losses: 1 } }
+    expect(rankedTotals({ ...data, career }, ['1v1', '2v2'])).toEqual({ wins: 0, losses: 0, allTime: false })
+    expect(rankedTotals({ ...data, career, season: { '1v1': null, '2v2': { wins: 2, losses: 0 } } }, ['1v1', '2v2'])).toEqual({ wins: 33, losses: 11, allTime: true })
   })
 })
 
@@ -100,13 +115,58 @@ describe('GET /api/overlay', () => {
     const stored = [game('beta1', 20 * 1440, true), game('beta2', 21 * 1440, false), game('now', 60, true)]
     vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => Response.json(String(url).includes('/games') ? { results: [], nextCursor: null } : String(url).includes('seasons') ? { seasons } : { seasonResults: [{ season: 1, ladder: '1v1', rank: 13, rating: 2405 }] })))
     const body = await (await handleOverlay(request(Date.now() - 3600_000 * 3), env(true, stored))).json()
-    expect(body.lastSeason).toEqual({ name: 'Beta Season', ladders: { '1v1': { rank: 13, rating: 2405, wins: 1, losses: 1 }, '2v2': null } })
+    expect(body.lastSeason).toEqual({ number: 1, ladders: { '1v1': { rank: 13, rating: 2405, wins: 1, losses: 1 }, '2v2': null } })
     expect(body.season['1v1']).toEqual({ wins: 1, losses: 0 })
   })
 
-  it('refuses players who are not members', async () => {
+  it('counts the place in a lost free-for-all', async () => {
+    const player = (publicID: string, stats: Record<string, string>) => ({ publicID, clientID: publicID, stats })
+    const info = {
+      winner: ['player', 'w'],
+      players: [player('w', { finalTiles: '900' }), player('alive', { finalTiles: '500' }), player('late', { killedAt: '800' }), player('qNZMiEyR', { killedAt: '500' }), player('early', { killedAt: '100' }), player('neverSpawned', {})],
+    }
+    expect(placeIn(info, 'qNZMiEyR')).toBe(4)
+    expect(placeIn(info, 'alive')).toBe(2)
+    expect(placeIn(info, 'early')).toBe(5)
+    expect(placeIn(info, 'stranger')).toBeNull()
+
+    const list = { results: [game('lost', 5, false, { rankedType: 'unranked' }), game('duel', 6, false)], nextCursor: null }
+    const fetched = vi.fn(async (url: URL | string) => Response.json(String(url).includes('/games') ? list : String(url).includes('/public/game/') ? { info } : {}))
+    vi.stubGlobal('fetch', fetched)
+    const body = await (await handleOverlay(request(Date.now() - 3600_000), env(true, []))).json()
+    expect(body.games.map((g: { place: number | null }) => g.place)).toEqual([4, null])
+    await handleOverlay(request(Date.now() - 3600_000), env(true, []))
+    expect(fetched.mock.calls.filter(([url]) => String(url).includes('/public/game/'))).toHaveLength(1)
+  })
+
+  it('works for players outside the clan, from OpenFront alone', async () => {
+    const list = { results: [game('new', 5, true)], nextCursor: null }
+    const profile = { username: 'Streamer.1234', stats: { Ranked: { '1v1': { wins: '12', losses: '8' } } }, seasonResults: [] }
+    vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => Response.json(String(url).includes('/games') ? list : String(url).includes('seasons') ? { seasons: [] } : profile)))
+    // the stored list belongs to members and must not be read for anyone else
+    const body = await (await handleOverlay(request(Date.now() - 3600_000 * 3), env(false, [game('stored', 30, false)]))).json()
+    expect(body.name).toBe('Streamer.1234')
+    expect(body.avatar).toBeNull()
+    expect(body.games).toHaveLength(1)
+    expect(body.career['1v1']).toEqual({ wins: 12, losses: 8 })
+    // 1v1: on the board without a record there, so unknown; 2v2: never played, so zero
+    expect(body.season).toEqual({ '1v1': null, '2v2': { wins: 0, losses: 0 } })
+  })
+
+  it('says so when there is no such player', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 404 })))
     const res = await handleOverlay(request(Date.now()), env(false, []))
     expect(res.status).toBe(404)
+    expect((await res.json()).error).toBe('unknown_player')
+  })
+
+  it('caps how many new players outside the clan it looks up per minute', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('no', { status: 404 })))
+    const ask = (i: number) => handleOverlay(new Request(`https://cynclan.com/api/overlay?id=player${i}&since=0`), env(false, []))
+    for (let i = 0; i < OUTSIDERS_PER_MINUTE; i++) expect((await ask(i)).status).toBe(404)
+    expect((await ask(OUTSIDERS_PER_MINUTE)).status).toBe(429)
+    // one already looked up costs nothing
+    expect((await ask(0)).status).toBe(404)
   })
 
   it('still answers from the stored games when OpenFront is down', async () => {

@@ -729,3 +729,11 @@ h1 .role-name.role-glint {
     transform: translateY(0);
   }
 }
+
+/* the stream overlay (/overlay/:id) is see-through: OBS puts it on top of the game */
+html.overlay-mode body {
+  background: transparent;
+}
+html.overlay-mode body::before {
+  display: none;
+}

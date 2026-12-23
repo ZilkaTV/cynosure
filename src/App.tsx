@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { Routes, Route, Link, Navigate } from 'react-router-dom'
+import { Routes, Route, Link, Navigate, useLocation } from 'react-router-dom'
 import Layout from './components/Layout'
 import Home from './pages/Home'
 import { Spinner } from './components/ui'
@@ -34,6 +34,8 @@ const DevClans = lazy(() => import('./pages/DevClans'))
 const Survey = lazy(() => import('./pages/Survey'))
 const SurveyResults = lazy(() => import('./pages/SurveyResults'))
 const Poll = lazy(() => import('./pages/Poll'))
+const Overlay = lazy(() => import('./pages/Overlay'))
+const OverlaySetup = lazy(() => import('./pages/OverlaySetup'))
 
 function NotFound() {
   const { t } = useLanguage()
@@ -58,6 +60,17 @@ function NotFound() {
 }
 
 export default function App() {
+  const { pathname } = useLocation()
+  // The stream overlay is loaded by OBS as a browser source: nothing but the overlay itself, no header, no sign-in.
+  if (pathname.startsWith('/overlay/')) {
+    return (
+      <Suspense fallback={null}>
+        <Routes>
+          <Route path="/overlay/:id" element={<Overlay />} />
+        </Routes>
+      </Suspense>
+    )
+  }
   return (
     <Layout>
       <ErrorBoundary>
@@ -94,6 +107,7 @@ export default function App() {
             <Route path="/development" element={<Development />} />
             <Route path="/development/clans" element={<DevClans />} />
             <Route path="/poll" element={<Poll />} />
+            <Route path="/overlay" element={<OverlaySetup />} />
             <Route path="/survey" element={<Survey />} />
             <Route path="/survey/results" element={<SurveyResults />} />
             <Route path="*" element={<NotFound />} />

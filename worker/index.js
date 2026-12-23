@@ -38,6 +38,7 @@ import { handleMentions } from './mentionsApi.js'
 import { handleCosmetics } from './cosmetics.js'
 import { handleSkinVotes } from './skinVotes.js'
 import { syncClanDonors } from './donorBot.js'
+import { handleOverlay } from './overlay.js'
 import { handleProfileMedia } from './profileMedia.js'
 import { handleSpeedrunSubmit, handleSpeedrunPending, hasPendingSpeedruns, startVerifyWorkflow } from './speedrun.js'
 
@@ -100,6 +101,7 @@ export default {
     if (pathname === '/api/cosmetics') return withSecurityHeaders(await edgeCached(request, ctx, 3600, () => handleCosmetics(request, env)))
     if (pathname === '/api/clan-members') return withSecurityHeaders(await edgeCached(request, ctx, 3600, () => handleClanMembers(request)))
     if (pathname === '/api/verify-ownership') return withSecurityHeaders(await handleVerifyOwnership(request, env))
+    if (pathname === '/api/overlay') return withSecurityHeaders(await edgeCached(request, ctx, 45, () => handleOverlay(request, env)))
     if (pathname === '/api/solo-latest') return withSecurityHeaders(await edgeCached(request, ctx, 15, () => handleSoloLatest(request)))
     if (pathname === '/api/game-detail') return withSecurityHeaders(await edgeCached(request, ctx, 86400, () => handleGameDetail(request, env, ctx)))
 

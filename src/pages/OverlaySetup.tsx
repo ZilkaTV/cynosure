@@ -1,10 +1,11 @@
 // /overlay - every streamer puts together their own stream overlay, sees it with their own numbers and copies the
 // address for OBS. In German, French and English (following the site's language switcher).
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import OverlayView from '../components/OverlayView'
 import { SectionHeading, Spinner } from '../components/ui'
 import { useProfile } from '../lib/useProfile'
 import { useLanguage } from '../i18n/LanguageContext'
+import { overlayGif } from '../lib/overlayGif'
 import { DEFAULT_OPTIONS, FRAMES, MODES, MODE_LABEL, PARTS, crestImage, discordPicture, overlayQuery, startOfToday, type Mode, type OverlayData, type OverlayLang, type OverlayOptions, type OverlayStyle, type Part, type Rated } from '../lib/overlay'
 
 const STYLES: [OverlayStyle, string][] = [['classic', 'Classic'], ['card', 'Card'], ['compact', 'Compact'], ['banner', 'Banner'], ['session', 'Session']]
@@ -41,6 +42,9 @@ const TEXT = {
     preview: 'Vorschau mit echten Zahlen',
     copy: 'Adresse kopieren',
     copied: 'Kopiert',
+    gif: 'Als GIF speichern',
+    gifBusy: (n: number) => `GIF wird erstellt … ${n}%`,
+    gifFailed: 'Das GIF konnte nicht erstellt werden. Lade die Seite neu und versuch es noch einmal.',
     step1: 'In OBS unter Quellen auf + und „Browser“ wählen.',
     step2: 'Die Adresse bei URL einfügen, Breite 900 und Höhe 450 (bei größerem Overlay mehr).',
     step3: 'Fertig. Siege und Niederlagen kommen etwa 1 Minute nach dem Spiel; Elo und Platz aktualisiert OpenFront nur etwa stündlich.',
@@ -76,6 +80,9 @@ const TEXT = {
     preview: 'Preview with real numbers',
     copy: 'Copy address',
     copied: 'Copied',
+    gif: 'Save as GIF',
+    gifBusy: (n: number) => `Creating the GIF … ${n}%`,
+    gifFailed: 'The GIF could not be created. Reload the page and try again.',
     step1: 'In OBS press + under Sources and pick “Browser”.',
     step2: 'Paste the address as URL, width 900 and height 450 (more for a bigger overlay).',
     step3: 'Done. Wins and losses arrive about a minute after a game; OpenFront updates Elo and place only about once an hour.',
@@ -111,6 +118,9 @@ const TEXT = {
     preview: 'Aperçu avec de vrais chiffres',
     copy: 'Copier l’adresse',
     copied: 'Copié',
+    gif: 'Enregistrer en GIF',
+    gifBusy: (n: number) => `Création du GIF … ${n} %`,
+    gifFailed: 'Impossible de créer le GIF. Recharge la page et réessaie.',
     step1: 'Dans OBS, clique sur + sous Sources et choisis « Navigateur ».',
     step2: 'Colle l’adresse dans URL, largeur 900 et hauteur 450 (plus pour un overlay agrandi).',
     step3: 'C’est prêt. Les victoires et défaites arrivent environ 1 minute après la partie ; OpenFront n’actualise l’Elo et la place qu’environ toutes les heures.',
@@ -159,6 +169,29 @@ export default function OverlaySetup() {
       clearTimeout(timer)
     }
   }, [id, valid])
+
+  // the GIF is recorded from a second, hidden copy of the overlay at 1x
+  const stage = useRef<HTMLDivElement>(null)
+  const [recorded, setRecorded] = useState<number | null>(null)
+  const [gifFailed, setGifFailed] = useState(false)
+  const saveGif = async () => {
+    setGifFailed(false)
+    setRecorded(0)
+    try {
+      await new Promise((r) => setTimeout(r, 100)) // until the hidden copy is on the page
+      const file = await overlayGif(stage.current!, setRecorded)
+      const link = document.createElement('a')
+      link.href = URL.createObjectURL(file)
+      link.download = `cynclan-overlay-${(o.name || data?.name || id).replace(/[^A-Za-z0-9_-]+/g, '') || id}.gif`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+    } catch (err) {
+      console.error('overlay gif:', err)
+      setGifFailed(true)
+    } finally {
+      setRecorded(null)
+    }
+  }
 
   const toggleMode = (m: Mode) => {
     const next = MODES.filter((x) => (x === m ? !o.modes.includes(m) : o.modes.includes(x)))
@@ -288,6 +321,19 @@ export default function OverlaySetup() {
         <div className="flex min-h-[180px] items-center justify-[safe_center] overflow-auto rounded-lg bg-[repeating-conic-gradient(#2a2f3a_0%_25%,#1c2029_0%_50%)] bg-[length:24px_24px] p-4">
           {data ? <OverlayView data={data} options={classic ? { ...o, zoom: 0.7 } : o} /> : error != null ? <p className="text-sm text-slate-300">{message}</p> : valid ? <Spinner /> : <p className="text-sm text-slate-300">{t.enterId}</p>}
         </div>
+        {classic && data && (
+          <div className="mt-3 flex flex-wrap items-center gap-3">
+            <button type="button" disabled={recorded != null} onClick={saveGif} className="btn-accent disabled:opacity-60">
+              {recorded != null ? t.gifBusy(Math.round(recorded * 100)) : t.gif}
+            </button>
+            {gifFailed && <p className="text-sm text-signal-red">{t.gifFailed}</p>}
+          </div>
+        )}
+        {recorded != null && data && (
+          <div ref={stage} aria-hidden className="pointer-events-none fixed left-[-10000px] top-0 w-[900px]">
+            <OverlayView data={data} options={{ ...o, zoom: 0.5, rotate: o.rotate ? 60 : 0 }} />
+          </div>
+        )}
       </div>
 
       <div className="panel space-y-3 p-4">

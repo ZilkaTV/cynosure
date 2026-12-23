@@ -1,5 +1,6 @@
 // What the stream overlay draws (also the live preview of /overlay). Plain fixed sizes: OBS scales it with `zoom`.
 import type { ReactNode } from 'react'
+import ClassicOverlay from './ClassicOverlay'
 import { MODE_LABEL, summarize, tierIcon, type Mode, type OverlayData, type OverlayOptions } from '../lib/overlay'
 import { cleanDisplayName } from '../lib/displayName'
 
@@ -12,6 +13,10 @@ const TEXT = {
 }
 
 export default function OverlayView({ data, options: o }: { data: OverlayData; options: OverlayOptions }) {
+  return o.style === 'classic' ? <ClassicOverlay data={data} options={o} /> : <PanelOverlay data={data} options={o} />
+}
+
+function PanelOverlay({ data, options: o }: { data: OverlayData; options: OverlayOptions }) {
   const t = TEXT[o.lang]
   const s = summarize(data, o)
   const name = o.name || cleanDisplayName(data.name)

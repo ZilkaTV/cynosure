@@ -6,14 +6,14 @@ import { useProfile } from '../lib/useProfile'
 import { useLanguage } from '../i18n/LanguageContext'
 import { DEFAULT_OPTIONS, MODES, MODE_LABEL, overlayQuery, startOfToday, type Mode, type OverlayData, type OverlayOptions, type OverlayStyle, type Rated } from '../lib/overlay'
 
-const STYLES: [OverlayStyle, string][] = [['card', 'Standard'], ['compact', 'Compact'], ['banner', 'Banner'], ['session', 'Session']]
+const STYLES: [OverlayStyle, string][] = [['classic', 'Classic'], ['card', 'Card'], ['compact', 'Compact'], ['banner', 'Banner'], ['session', 'Session']]
 const field = 'rounded-lg border border-base-600 bg-base-800 px-3 py-2 text-sm text-slate-200'
 
 export default function OverlaySetup() {
   const { profile } = useProfile()
   const { language } = useLanguage()
   const de = language === 'de'
-  const [o, setO] = useState<OverlayOptions>({ ...DEFAULT_OPTIONS, lang: de ? 'de' : 'en' })
+  const [o, setO] = useState<OverlayOptions>(DEFAULT_OPTIONS)
   const [typedId, setTypedId] = useState('')
   const [data, setData] = useState<OverlayData | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -92,6 +92,12 @@ export default function OverlaySetup() {
               <option value="en">English</option>
             </select>
           </label>
+          {o.style === 'classic' && (
+            <label className="text-sm text-slate-400">
+              {o.rotate ? (de ? `Seitenwechsel alle ${o.rotate} Sekunden` : `Swipe every ${o.rotate} seconds`) : de ? 'Seitenwechsel aus' : 'Swiping off'}
+              <input type="range" min={0} max={30} value={o.rotate} onChange={(e) => set({ rotate: Number(e.target.value) })} className="mt-2 block w-full accent-[#8b5cf6]" />
+            </label>
+          )}
           <label className="text-sm text-slate-400">
             {de ? `Letzte Ergebnisse: ${o.last}` : `Last results: ${o.last}`}
             <input type="range" min={0} max={15} value={o.last} onChange={(e) => set({ last: Number(e.target.value) })} className="mt-2 block w-full accent-[#8b5cf6]" />
@@ -110,8 +116,8 @@ export default function OverlaySetup() {
       <div className="panel p-4">
         <p className="mb-3 text-sm text-slate-400">{de ? 'Vorschau mit echten Zahlen' : 'Preview with real numbers'}</p>
         {/* the checked backdrop shows which parts stay see-through in OBS */}
-        <div className="flex min-h-[180px] items-center justify-center overflow-auto rounded-lg bg-[repeating-conic-gradient(#2a2f3a_0%_25%,#1c2029_0%_50%)] bg-[length:24px_24px] p-4">
-          {data ? <OverlayView data={data} options={o} /> : error ? <p className="text-sm text-slate-300">{error}</p> : id ? <Spinner /> : <p className="text-sm text-slate-300">{de ? 'Gib deine OpenFront-ID ein.' : 'Enter your OpenFront ID.'}</p>}
+        <div className="flex min-h-[180px] items-center justify-[safe_center] overflow-auto rounded-lg bg-[repeating-conic-gradient(#2a2f3a_0%_25%,#1c2029_0%_50%)] bg-[length:24px_24px] p-4">
+          {data ? <OverlayView data={data} options={o.style === 'classic' ? { ...o, zoom: 0.7 } : o} /> : error ? <p className="text-sm text-slate-300">{error}</p> : id ? <Spinner /> : <p className="text-sm text-slate-300">{de ? 'Gib deine OpenFront-ID ein.' : 'Enter your OpenFront ID.'}</p>}
         </div>
       </div>
 
@@ -127,7 +133,7 @@ export default function OverlaySetup() {
           <li>{de ? 'Die Adresse bei URL einfügen, Breite 900 und Höhe 450 (bei größerem Overlay mehr).' : 'Paste the address as URL, width 900 and height 450 (more for a bigger overlay).'}</li>
           <li>{de ? 'Fertig. Siege und Niederlagen kommen etwa 1 Minute nach dem Spiel; Elo und Platz aktualisiert OpenFront nur etwa stündlich.' : 'Done. Wins and losses arrive about a minute after a game; OpenFront updates Elo and place only about once an hour.'}</li>
         </ol>
-        <p className="text-xs text-slate-500">{de ? 'TFFA = öffentliche Team-Spiele. FFA-Rang-Symbole: OpenFront, CC BY-SA 4.0.' : 'TFFA = public team games. FFA rank icons: OpenFront, CC BY-SA 4.0.'}</p>
+        <p className="text-xs text-slate-500">{de ? 'TFFA = öffentliche Team-Spiele. FFA-Rang-Symbole und Kartenbilder: OpenFront, CC BY-SA 4.0.' : 'TFFA = public team games. FFA rank icons and map pictures: OpenFront, CC BY-SA 4.0.'}</p>
       </div>
     </div>
   )

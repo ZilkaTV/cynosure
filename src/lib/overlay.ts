@@ -8,10 +8,17 @@ export const MODES: Mode[] = ['1v1', '2v2', 'ffa', 'team']
 export const MODE_LABEL: Record<Mode, string> = { '1v1': '1v1', '2v2': '2v2', ffa: 'FFA', team: 'TFFA' }
 /** the modes with a rating of their own (and so with an Elo goal) */
 export type Rated = Ladder | 'ffa'
-export type OverlayStyle = 'card' | 'compact' | 'banner' | 'session'
+export type OverlayStyle = 'classic' | 'card' | 'compact' | 'banner' | 'session'
+export const STYLES: OverlayStyle[] = ['classic', 'card', 'compact', 'banner', 'session']
 
 export interface OverlayData {
   name: string
+  /** address of the member's picture on this site */
+  avatar: string | null
+  /** ranked wins and losses of the running season */
+  season: Record<Ladder, { wins: number; losses: number }>
+  /** the last finished ranked season; rank and rating only for its top 250 */
+  lastSeason: { name: string; ladders: Record<Ladder, { rank: number | null; rating: number | null; wins: number; losses: number } | null> } | null
   since: number
   stale: boolean
   ladders: Record<Ladder, { rank: number; elo: number } | null>
@@ -19,7 +26,7 @@ export interface OverlayData {
   ffa: { rating: number; tier: string | null; games: number; rank: number | null } | null
   delta: Record<Rated, number | null>
   /** finished public games, newest first */
-  games: { start: string; ladder: Mode; won: boolean }[]
+  games: { start: string; ladder: Mode; won: boolean; map: string }[]
 }
 
 export interface OverlayOptions {
@@ -35,9 +42,11 @@ export interface OverlayOptions {
   opacity: number
   zoom: number
   name: string
+  /** seconds until the "classic" panel swipes to the next page (0 = stays on the first) */
+  rotate: number
 }
 
-export const DEFAULT_OPTIONS: OverlayOptions = { style: 'card', modes: MODES, period: 'today', last: 10, goal: {}, lang: 'de', opacity: 85, zoom: 1, name: '' }
+export const DEFAULT_OPTIONS: OverlayOptions = { style: 'classic', modes: MODES, period: 'today', last: 10, goal: {}, lang: 'en', opacity: 92, zoom: 1, name: '', rotate: 8 }
 
 const GOAL_KEYS: [Rated, string][] = [['1v1', 'goal1'], ['2v2', 'goal2'], ['ffa', 'goalffa']]
 
@@ -57,15 +66,16 @@ export function parseOptions(q: URLSearchParams): OverlayOptions {
     if (g > 0) goal[mode] = g
   }
   return {
-    style: ['card', 'compact', 'banner', 'session'].includes(style) ? style : d.style,
+    style: STYLES.includes(style) ? style : d.style,
     modes: modes.length ? modes : d.modes,
     period: q.get('period') === 'stream' ? 'stream' : d.period,
     last: num(q.get('last'), 0, 15, d.last),
     goal,
-    lang: q.get('lang') === 'en' ? 'en' : d.lang,
+    lang: q.get('lang') === 'de' ? 'de' : d.lang,
     opacity: num(q.get('opacity'), 0, 100, d.opacity),
     zoom: num(q.get('zoom'), 0.5, 4, d.zoom),
     name: (q.get('name') ?? '').slice(0, 30),
+    rotate: num(q.get('rotate'), 0, 60, d.rotate),
   }
 }
 
@@ -82,6 +92,7 @@ export function overlayQuery(o: OverlayOptions): string {
   if (o.opacity !== d.opacity) q.set('opacity', String(o.opacity))
   if (o.zoom !== d.zoom) q.set('zoom', String(o.zoom))
   if (o.name) q.set('name', o.name)
+  if (o.rotate !== d.rotate) q.set('rotate', String(o.rotate))
   const s = q.toString().replace(/%2C/g, ',')
   return s ? `?${s}` : ''
 }
@@ -113,6 +124,11 @@ export function tierIcon(tier: string | null): string | null {
   const m = /^(Iron|Bronze|Silver|Gold|Platinum|Diamond|Master) (I{1,3})$/.exec(tier ?? '')
   if (m) return `/ffa-tiers/${m[1].toLowerCase()}-${m[2].toLowerCase()}.svg`
   return tier === 'Grandmaster' ? '/ffa-tiers/grandmaster.svg' : null
+}
+
+/** OpenFront's map thumbnail for a game's map name ("Europe Classic" -> europeclassic), from the public repository. */
+export function mapThumbnail(map: string): string {
+  return `https://cdn.jsdelivr.net/gh/openfrontio/OpenFrontIO@main/resources/maps/${map.toLowerCase().replace(/[^a-z0-9]/g, '')}/thumbnail.webp`
 }
 
 export function startOfToday(now = new Date()): number {

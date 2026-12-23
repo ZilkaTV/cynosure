@@ -38,13 +38,64 @@ async function liveGames(id, since) {
   return out
 }
 
-/** OpenFront's FFA rating of a player (rating and tier, e.g. "Diamond I" ... "Grandmaster"); null without rated games. */
-async function ffaRatingOf(id) {
-  const res = await fetch(`https://api.openfront.io/public/player/${id}`, { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(8000) })
-  if (!res.ok) throw new Error(`openfront ${res.status}`)
-  const f = (await res.json()).ffaRating
-  if (!f || !Number.isFinite(f.rating)) return null
-  return { rating: Math.round(f.rating), tier: typeof f.tier === 'string' ? f.tier : null, games: Number(f.games) || 0 }
+async function openfront(path) {
+  const res = await fetch(`https://api.openfront.io${path}`, { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(8000) })
+  if (!res.ok) throw new Error(`openfront ${res.status} for ${path}`)
+  return res.json()
+}
+
+/**
+ * From the player's public profile: the FFA rating (rating and tier, e.g. "Diamond I" ... "Grandmaster"; null without
+ * rated games) and the places in past seasons.
+ */
+async function profileOf(id) {
+  const p = await openfront(`/public/player/${id}`)
+  const f = p.ffaRating
+  return {
+    ffa: f && Number.isFinite(f.rating) ? { rating: Math.round(f.rating), tier: typeof f.tier === 'string' ? f.tier : null, games: Number(f.games) || 0 } : null,
+    seasonResults: Array.isArray(p.seasonResults) ? p.seasonResults : [],
+  }
+}
+
+// The ranked (1v1 / 2v2) seasons change every few weeks: asked once an hour per Worker instance.
+let seasonsCache = { at: 0, list: [] }
+export function resetSeasonsCache() {
+  seasonsCache = { at: 0, list: [] }
+}
+async function rankedSeasons() {
+  if (Date.now() - seasonsCache.at < 3600_000) return seasonsCache.list
+  const list = ((await openfront('/public/ranked/seasons')).seasons ?? []).filter((s) => Number.isFinite(s.number) && Number.isFinite(Date.parse(s.startDate)))
+  seasonsCache = { at: Date.now(), list }
+  return list
+}
+
+/** The running season and the last one that ended, with their time windows. */
+export function pickSeasons(list, now) {
+  const windowed = list.map((s) => ({ number: s.number, from: Date.parse(s.startDate), to: s.endDate ? Date.parse(s.endDate) + 86_400_000 : Infinity }))
+  return {
+    current: windowed.find((s) => s.from <= now && now < s.to) ?? null,
+    last: windowed.filter((s) => s.to <= now).sort((a, b) => b.number - a.number)[0] ?? null,
+  }
+}
+
+/** OpenFront calls its first 1v1/2v2 season the beta, and the second one "Season 1" (FFA counts differently). */
+const seasonName = (n) => (n <= 1 ? 'Beta Season' : `Season ${n - 1}`)
+
+/** Wins and losses of both ranked queues between two moments. */
+function rankedRecord(games, season) {
+  const out = { '1v1': { wins: 0, losses: 0 }, '2v2': { wins: 0, losses: 0 } }
+  for (const g of games) {
+    const t = Date.parse(g.start)
+    if (!season || t < season.from || t >= season.to || !(g.rankedType in out)) continue
+    out[g.rankedType][g.result === 'victory' ? 'wins' : 'losses']++
+  }
+  return out
+}
+
+/** The member's Discord icon (the player-card picture); without one the own upload. */
+function avatarOf(id, member) {
+  if (/^[a-z0-9_]{6,64}$/.test(member.discord_avatar ?? '')) return `/api/avatars/${id}?v=${member.discord_avatar}`
+  return /^\/api\/screenshots\/profiles\/[A-Za-z0-9_.-]+\.(png|jpg|webp|gif)$/.test(member.avatar_url ?? '') ? member.avatar_url : null
 }
 
 /** Elo change per ladder over the given games, from the ranked feed (null when none of them has one). */
@@ -80,7 +131,7 @@ export async function handleOverlay(request, env) {
   const wanted = Number(q.get('since'))
   const since = Number.isFinite(wanted) && wanted > 0 ? Math.max(wanted, now - MAX_SPAN_MS) : now - 24 * 3600_000
 
-  const member = await env.DB.prepare('SELECT in_game_name FROM cyn_members WHERE openfront_id = ? LIMIT 1').bind(id).first()
+  const member = await env.DB.prepare('SELECT in_game_name, discord_avatar, avatar_url FROM cyn_members WHERE openfront_id = ? LIMIT 1').bind(id).first()
   if (!member) return json(404, { error: 'not_member' })
 
   let stale = false
@@ -122,19 +173,41 @@ export async function handleOverlay(request, env) {
   // The rated FFA games carry their own change, so it is exact.
   const rated = session.filter((g) => Number.isFinite(g.ffaRating?.before) && Number.isFinite(g.ffaRating?.after))
   delta.ffa = rated.length ? Math.round(rated.reduce((sum, g) => sum + g.ffaRating.after - g.ffaRating.before, 0)) : null
-  let ffa = await ffaRatingOf(id).catch((err) => {
-    console.error('overlay: FFA rating unavailable:', err?.message ?? err)
-    return null
+  const player = await profileOf(id).catch((err) => {
+    console.error('overlay: player profile unavailable:', err?.message ?? err)
+    return { ffa: null, seasonResults: [] }
   })
-  if (ffa) ffa = { ...ffa, rank: board.ranked_ffa?.[id]?.rank ?? null }
+  const ffa = player.ffa && { ...player.ffa, rank: board.ranked_ffa?.[id]?.rank ?? null }
+
+  const seasons = pickSeasons(
+    await rankedSeasons().catch((err) => {
+      console.error('overlay: seasons unavailable:', err?.message ?? err)
+      return []
+    }),
+    now,
+  )
+  let lastSeason = null
+  if (seasons.last) {
+    const record = rankedRecord(all, seasons.last)
+    const of = (ladder) => {
+      const r = player.seasonResults.find((x) => x.season === seasons.last.number && x.ladder === ladder)
+      const games = record[ladder]
+      if (!r && games.wins + games.losses === 0) return null
+      return { rank: r?.rank ?? null, rating: Number.isFinite(r?.rating) ? Math.round(r.rating) : null, ...games }
+    }
+    lastSeason = { name: seasonName(seasons.last.number), ladders: { '1v1': of('1v1'), '2v2': of('2v2') } }
+  }
 
   return json(200, {
     name: member.in_game_name,
+    avatar: avatarOf(id, member),
+    season: rankedRecord(all, seasons.current),
+    lastSeason,
     since,
     stale,
     ladders: { '1v1': place('ranked_1v1'), '2v2': place('ranked_2v2') },
     ffa,
     delta,
-    games: shown.map((g) => ({ start: g.start, ladder: ladderOf(g), won: g.result === 'victory' })),
+    games: shown.map((g) => ({ start: g.start, ladder: ladderOf(g), won: g.result === 'victory', map: g.map })),
   })
 }

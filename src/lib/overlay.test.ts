@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { DEFAULT_OPTIONS, overlayQuery, parseOptions, summarize, tierIcon, type OverlayData } from './overlay'
 // @ts-expect-error -- plain JS Worker module
-import { handleOverlay } from '../../worker/overlay.js'
+import { handleOverlay, pickSeasons, resetSeasonsCache } from '../../worker/overlay.js'
 
 const game = (gameId: string, minutesAgo: number, won: boolean, extra: Record<string, unknown> = {}) => ({
   gameId,
@@ -34,7 +34,10 @@ const env = (member: boolean, stored: unknown[]) => ({
 
 const request = (since: number) => new Request(`https://cynclan.com/api/overlay?id=qNZMiEyR&since=${since}`)
 
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetSeasonsCache()
+})
 
 describe('overlay settings', () => {
   it('keeps the defaults out of the address and reads them back', () => {
@@ -53,16 +56,19 @@ describe('overlay settings', () => {
   it('counts only the chosen modes since the start', () => {
     const data: OverlayData = {
       name: 'Zilka',
+      avatar: null,
+      season: { '1v1': { wins: 0, losses: 0 }, '2v2': { wins: 0, losses: 0 } },
+      lastSeason: null,
       since: Date.parse('2026-12-23T00:00:00Z'),
       stale: false,
       ladders: { '1v1': null, '2v2': null },
       ffa: null,
       delta: { '1v1': null, '2v2': null, ffa: null },
       games: [
-        { start: '2026-12-23T11:00:00Z', ladder: '1v1', won: true },
-        { start: '2026-12-23T10:00:00Z', ladder: 'ffa', won: true },
-        { start: '2026-12-23T09:00:00Z', ladder: '2v2', won: false },
-        { start: '2026-12-22T09:00:00Z', ladder: '1v1', won: false },
+        { start: '2026-12-23T11:00:00Z', ladder: '1v1', won: true, map: 'Asia' },
+        { start: '2026-12-23T10:00:00Z', ladder: 'ffa', won: true, map: 'Asia' },
+        { start: '2026-12-23T09:00:00Z', ladder: '2v2', won: false, map: 'Asia' },
+        { start: '2026-12-22T09:00:00Z', ladder: '1v1', won: false, map: 'Asia' },
       ],
     }
     expect(summarize(data, DEFAULT_OPTIONS)).toMatchObject({ wins: 2, losses: 1, byMode: { '1v1': { wins: 1, losses: 0 }, '2v2': { wins: 0, losses: 1 }, ffa: { wins: 1, losses: 0 } } })
@@ -84,6 +90,18 @@ describe('GET /api/overlay', () => {
     expect(body.delta.ffa).toBe(16)
     expect(body.ffa).toEqual({ rating: 2276, tier: 'Diamond I', games: 410, rank: null })
     expect(body.stale).toBe(false)
+  })
+
+  it('tells the running season from the last one and counts its games', async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10)
+    const seasons = [{ number: 1, startDate: day(-40), endDate: day(-10) }, { number: 2, startDate: day(-9), endDate: day(30) }]
+    expect(pickSeasons(seasons, Date.now()).last?.number).toBe(1)
+    expect(pickSeasons(seasons, Date.now()).current?.number).toBe(2)
+    const stored = [game('beta1', 20 * 1440, true), game('beta2', 21 * 1440, false), game('now', 60, true)]
+    vi.stubGlobal('fetch', vi.fn(async (url: URL | string) => Response.json(String(url).includes('/games') ? { results: [], nextCursor: null } : String(url).includes('seasons') ? { seasons } : { seasonResults: [{ season: 1, ladder: '1v1', rank: 13, rating: 2405 }] })))
+    const body = await (await handleOverlay(request(Date.now() - 3600_000 * 3), env(true, stored))).json()
+    expect(body.lastSeason).toEqual({ name: 'Beta Season', ladders: { '1v1': { rank: 13, rating: 2405, wins: 1, losses: 1 }, '2v2': null } })
+    expect(body.season['1v1']).toEqual({ wins: 1, losses: 0 })
   })
 
   it('refuses players who are not members', async () => {

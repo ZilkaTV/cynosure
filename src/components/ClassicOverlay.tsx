@@ -3,7 +3,7 @@
 // tiles. Colours and fonts are those of the site. Sizes
 // are for 1x; it is drawn twice as large so it is readable on a stream. Every part can be switched off.
 import { useEffect, useState, type ReactNode } from 'react'
-import { MODE_LABEL, crestImage, mapThumbnail, rankedTotals, seasonName, summarize, tierIcon, type Frame, type Ladder, type OverlayData, type OverlayOptions, type Part } from '../lib/overlay'
+import { MODE_LABEL, crestImage, mapThumbnail, rankedTotals, seasonName, summarize, tierDivision, tierIcon, type Frame, type Ladder, type OverlayData, type OverlayOptions, type Part } from '../lib/overlay'
 import { cleanDisplayName } from '../lib/displayName'
 
 const TEXT = {
@@ -12,15 +12,61 @@ const TEXT = {
   fr: { daily: 'Score du jour', stream: 'Score du live', games: 'Parties', total: 'au total', now: 'En cours', unranked: 'non classé', unrated: 'sans rang', w: 'V', l: 'D' },
 }
 
-/** The picture behind a rank frame (one image per FFA tier, with a see-through hole for the picture). */
+/** The colour the stone of each tier glows in. */
+const GLOW: Record<string, string> = {
+  iron: '150, 156, 170',
+  bronze: '255, 150, 80',
+  silver: '200, 220, 255',
+  gold: '255, 200, 60',
+  platinum: '70, 235, 215',
+  diamond: '70, 165, 255',
+  master: '190, 110, 255',
+  grandmaster: '255, 80, 90',
+  none: '150, 100, 255',
+}
+
+/** Where the three glints flash (in the 116px box) and how late in the loop. */
+const GLINTS = [
+  { left: 55.5, top: 100, size: 11, delay: 1.7 },
+  { left: 58, top: 6, size: 8, delay: 2.3 },
+  { left: 11, top: 24, size: 7, delay: 2.8 },
+]
+
+/**
+ * The picture behind a rank frame (one image per FFA tier, with a see-through hole for the picture). The frame glows, a
+ * light travels across its metal and the stone pulses; the "rank" frame also carries the division under its stone.
+ */
 function Crest({ picture, initial, tier, frame }: { picture: string | null; initial: string; tier: string | null; frame: Frame }) {
   const [broken, setBroken] = useState(false)
+  const image = crestImage(tier, frame)
+  const glow = GLOW[image.split('/').pop()!.replace('.webp', '')]
+  const division = frame === 'rank' ? tierDivision(tier) : null
   return (
     <div className="relative h-[116px] w-[116px]">
-      <div className="absolute left-[22px] top-[20px] flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-full bg-base-800 font-display text-2xl font-bold text-white">
+      <img src={image} alt="" className="crest-halo absolute inset-0 h-full w-full" />
+      <div className="absolute left-[22px] top-[20px] flex h-[72px] w-[72px] items-center justify-center overflow-hidden rounded-full bg-base-800 font-display text-2xl font-bold text-white shadow-[inset_0_0_10px_rgba(0,0,0,0.6)]">
         {picture && !broken ? <img src={picture} alt="" onError={() => setBroken(true)} className="h-full w-full object-cover" /> : initial}
       </div>
-      <img src={crestImage(tier, frame)} alt="" className="absolute inset-0 h-full w-full" />
+      <img src={image} alt="" className="absolute inset-0 h-full w-full" />
+      {/* the travelling light only falls on the frame: the frame's own shape masks it */}
+      <div className="crest-shine absolute inset-0" style={{ maskImage: `url(${image})`, WebkitMaskImage: `url(${image})` }} />
+      {frame === 'rank' && (
+        <>
+          <div className="crest-gem absolute left-[44px] top-[89.5px] h-[28px] w-[28px]" style={{ background: `radial-gradient(circle, rgba(${glow}, 0.95) 0%, rgba(${glow}, 0) 68%)` }} />
+          {GLINTS.map((g) => (
+            <span key={g.delay} className="crest-glint absolute" style={{ left: g.left - g.size / 2, top: g.top - g.size / 2, width: g.size, height: g.size, animationDelay: `${g.delay}s` }} />
+          ))}
+        </>
+      )}
+      {division && (
+        <svg viewBox="0 0 464 464" className="absolute inset-0 h-full w-full">
+          <path d="M200 447 L214 432 H250 L264 447 L250 462 H214 Z" fill="#cddefa" />
+          <path d="M203 447 L215 435 H249 L261 447 L249 459 H215 Z" fill="#0a143e" />
+          <text x="232" y="455.5" textAnchor="middle" fontSize="24" fontWeight="700" fontFamily="Cinzel, serif" fill="#f0f7ff">
+            {division}
+          </text>
+        </svg>
+      )}
     </div>
   )
 }

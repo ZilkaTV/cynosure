@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { DEFAULT_OPTIONS, crestImage, discordPicture, overlayQuery, parseOptions, rankedTotals, seasonName, summarize, tierIcon, type OverlayData } from './overlay'
+import { DEFAULT_OPTIONS, crestImage, discordPicture, overlayQuery, parseOptions, rankedTotals, seasonName, summarize, tierDivision, tierIcon, type OverlayData } from './overlay'
 // @ts-expect-error -- plain JS Worker module
 import { OUTSIDERS_PER_MINUTE, handleOverlay, pickSeasons, placeIn, resetOverlayCaches } from '../../worker/overlay.js'
 
@@ -53,7 +53,11 @@ describe('overlay settings', () => {
 
   it('names the seasons and picks the frame of a tier', () => {
     expect([seasonName(1, 'de'), seasonName(1, 'fr'), seasonName(2, 'en'), seasonName(3, 'fr')]).toEqual(['Beta-Season', 'Saison bêta', 'Season 1', 'Saison 2'])
-    expect([crestImage('Diamond I'), crestImage('Grandmaster', 'ring'), crestImage(null, 'wings')]).toEqual(['/overlay-crests/laurel/diamond.webp', '/overlay-crests/ring/grandmaster.webp', '/overlay-crests/wings/none.webp'])
+    expect([crestImage('Diamond I'), crestImage('Grandmaster', 'ring'), crestImage(null, 'wings')]).toEqual(['/overlay-crests/rank/diamond.webp', '/overlay-crests/ring/grandmaster.webp', '/overlay-crests/wings/none.webp'])
+  })
+
+  it('reads the division of a tier', () => {
+    expect([tierDivision('Diamond I'), tierDivision('Gold III'), tierDivision('Grandmaster'), tierDivision(null)]).toEqual(['I', 'III', null, null])
   })
 
   it('knows the pictures of the FFA tiers', () => {

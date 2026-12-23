@@ -18,8 +18,8 @@ export type Part = 'picture' | 'winrate' | 'ranks' | 'season' | 'score' | 'games
 export const PARTS: Part[] = ['picture', 'winrate', 'ranks', 'season', 'score', 'games']
 
 /** the picture frames of the "classic" style */
-export type Frame = 'jewel' | 'laurel' | 'wings'
-export const FRAMES: Frame[] = ['jewel', 'laurel', 'wings']
+export type Frame = 'laurel' | 'ring' | 'wings'
+export const FRAMES: Frame[] = ['laurel', 'ring', 'wings']
 
 export interface Record_ {
   wins: number
@@ -70,7 +70,7 @@ export interface OverlayOptions {
   frame: Frame
 }
 
-export const DEFAULT_OPTIONS: OverlayOptions = { style: 'classic', modes: MODES, period: 'today', last: 10, goal: {}, lang: 'en', opacity: 92, zoom: 1, name: '', rotate: 5, hide: [], pic: '', frame: 'jewel' }
+export const DEFAULT_OPTIONS: OverlayOptions = { style: 'classic', modes: MODES, period: 'today', last: 10, goal: {}, lang: 'en', opacity: 92, zoom: 1, name: '', rotate: 5, hide: [], pic: '', frame: 'laurel' }
 
 const GOAL_KEYS: [Rated, string][] = [['1v1', 'goal1'], ['2v2', 'goal2'], ['ffa', 'goalffa']]
 
@@ -172,7 +172,7 @@ export function rankedTotals(data: OverlayData, ladders: Ladder[]): { wins: numb
 }
 
 /** The frame around the picture, one image per FFA tier ("none" without a rating). */
-export function crestImage(tier: string | null, frame: Frame = 'jewel'): string {
+export function crestImage(tier: string | null, frame: Frame = 'laurel'): string {
   const base = /^(Iron|Bronze|Silver|Gold|Platinum|Diamond|Master|Grandmaster)\b/.exec(tier ?? '')?.[1].toLowerCase() ?? 'none'
   return `/overlay-crests/${frame}/${base}.webp`
 }

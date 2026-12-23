@@ -53,7 +53,7 @@ describe('overlay settings', () => {
 
   it('names the seasons and picks the frame of a tier', () => {
     expect([seasonName(1, 'de'), seasonName(1, 'fr'), seasonName(2, 'en'), seasonName(3, 'fr')]).toEqual(['Beta-Season', 'Saison bêta', 'Season 1', 'Saison 2'])
-    expect([crestImage('Diamond I'), crestImage('Grandmaster', 'laurel'), crestImage(null, 'wings')]).toEqual(['/overlay-crests/jewel/diamond.webp', '/overlay-crests/laurel/grandmaster.webp', '/overlay-crests/wings/none.webp'])
+    expect([crestImage('Diamond I'), crestImage('Grandmaster', 'ring'), crestImage(null, 'wings')]).toEqual(['/overlay-crests/laurel/diamond.webp', '/overlay-crests/ring/grandmaster.webp', '/overlay-crests/wings/none.webp'])
   })
 
   it('knows the pictures of the FFA tiers', () => {

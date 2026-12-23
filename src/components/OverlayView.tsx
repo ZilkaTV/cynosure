@@ -1,4 +1,5 @@
 // What the stream overlay draws (also the live preview of /overlay). Plain fixed sizes: OBS scales it with `zoom`.
+import type { ReactNode } from 'react'
 import { summarize, type Ladder, type OverlayData, type OverlayOptions } from '../lib/overlay'
 import { cleanDisplayName } from '../lib/displayName'
 
@@ -72,9 +73,18 @@ export default function OverlayView({ data, options: o }: { data: OverlayData; o
     )
   }
 
+  // the site's address sits under every style, inside the panel so it stays readable over the game
+  const panelWith = (className: string, children: ReactNode) => (
+    <div className={`border text-slate-100 ${className}`} style={panel}>
+      {children}
+      <p className="mt-1 text-center text-[11px] font-semibold tracking-[0.18em] text-violet-300/90">cynclan.com</p>
+    </div>
+  )
+
   if (o.style === 'banner') {
-    return (
-      <div className="inline-flex items-center gap-4 whitespace-nowrap rounded-xl border px-4 py-2 text-slate-100" style={panel}>
+    return panelWith(
+      'inline-block rounded-xl px-4 py-2',
+      <div className="flex items-center gap-4 whitespace-nowrap">
         <span className="font-display text-lg font-bold text-white">{name}</span>
         {o.ladders.map((l) => (
           <span key={l} className="flex items-baseline gap-1.5">
@@ -86,13 +96,14 @@ export default function OverlayView({ data, options: o }: { data: OverlayData; o
         ))}
         {record('text-lg')}
         {squares}
-      </div>
+      </div>,
     )
   }
 
   if (o.style === 'session') {
-    return (
-      <div className="inline-flex flex-col items-center gap-1 rounded-xl border px-5 py-3 text-slate-100" style={panel}>
+    return panelWith(
+      'inline-block rounded-xl px-5 py-3',
+      <div className="flex flex-col items-center gap-1">
         <span className="text-xs font-semibold uppercase tracking-widest text-slate-400">{period}</span>
         {record('text-3xl')}
         {s.winRate != null && <span className="text-xs text-slate-400">{t.wr} {s.winRate}%</span>}
@@ -105,13 +116,14 @@ export default function OverlayView({ data, options: o }: { data: OverlayData; o
           ))}
         </div>
         {squares}
-      </div>
+      </div>,
     )
   }
 
   if (o.style === 'compact') {
-    return (
-      <div className="inline-flex min-w-[190px] flex-col gap-1.5 rounded-xl border px-4 py-3 text-slate-100" style={panel}>
+    return panelWith(
+      'inline-block min-w-[190px] rounded-xl px-4 py-3',
+      <div className="flex flex-col gap-1.5">
         <span className="font-display text-base font-bold text-white">{name}</span>
         {o.ladders.map(ladder)}
         <div className="flex items-baseline justify-between gap-3">
@@ -119,12 +131,13 @@ export default function OverlayView({ data, options: o }: { data: OverlayData; o
           {record('text-base')}
         </div>
         {squares}
-      </div>
+      </div>,
     )
   }
 
-  return (
-    <div className="inline-block rounded-2xl border px-5 py-3 text-slate-100" style={panel}>
+  return panelWith(
+    'inline-block rounded-2xl px-5 py-3',
+    <>
       <div className="flex items-stretch gap-5">
         <div className="flex flex-col justify-center gap-1">
           <p className="font-display text-lg font-bold leading-tight text-white">
@@ -140,6 +153,6 @@ export default function OverlayView({ data, options: o }: { data: OverlayData; o
         </div>
       </div>
       {squares && <div className="mt-2 flex justify-center">{squares}</div>}
-    </div>
+    </>,
   )
 }

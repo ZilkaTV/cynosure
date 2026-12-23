@@ -521,10 +521,16 @@ async function main() {
   }
   // Two unregistered members go FIRST every run (their first full-history scan is slow, so
   // more would eat the registered members' budget, but with none first they would hardly
-  // ever be reached); the registered ones follow, then a few more unregistered if time is left.
-  const UNCLAIMED_PER_RUN = 12
+  // ever be reached); the registered ones follow, then the rest of this run's unregistered block.
+  // The block rotates with the clock instead of being drawn at random: with 12 random ones of 85
+  // some waited many hours, so their games were missing on the site (2026-12-23). Every 20-minute
+  // slot takes the next 30, so each of up to 90 is scanned at least once an hour.
+  const UNCLAIMED_PER_RUN = 30
   const UNCLAIMED_FIRST = 2
-  const unclaimed = shuffled.filter((r) => r.claimed === false).slice(0, UNCLAIMED_PER_RUN)
+  const SLOT_MS = 20 * 60 * 1000 // the Cloudflare cron starts a run every 20 minutes
+  const allUnclaimed = (registeredRaw ?? []).filter((r) => r.claimed === false).sort((a, b) => a.openfront_id.localeCompare(b.openfront_id))
+  const offset = (Math.floor(startedAt / SLOT_MS) * UNCLAIMED_PER_RUN) % Math.max(1, allUnclaimed.length)
+  const unclaimed = [...allUnclaimed.slice(offset), ...allUnclaimed.slice(0, offset)].slice(0, UNCLAIMED_PER_RUN)
   const registered = [
     ...unclaimed.slice(0, UNCLAIMED_FIRST),
     ...shuffled.filter((r) => r.claimed !== false),

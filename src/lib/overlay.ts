@@ -2,6 +2,12 @@
 // numbers it shows. Data: GET /api/overlay (worker/overlay.js).
 
 export type Ladder = '1v1' | '2v2'
+/** what a game was: ranked 1v1, ranked 2v2, free for all, or a public team game ("TFFA") */
+export type Mode = Ladder | 'ffa' | 'team'
+export const MODES: Mode[] = ['1v1', '2v2', 'ffa', 'team']
+export const MODE_LABEL: Record<Mode, string> = { '1v1': '1v1', '2v2': '2v2', ffa: 'FFA', team: 'TFFA' }
+/** the modes with a rating of their own (and so with an Elo goal) */
+export type Rated = Ladder | 'ffa'
 export type OverlayStyle = 'card' | 'compact' | 'banner' | 'session'
 
 export interface OverlayData {
@@ -9,20 +15,21 @@ export interface OverlayData {
   since: number
   stale: boolean
   ladders: Record<Ladder, { rank: number; elo: number } | null>
-  delta: Record<Ladder, number | null>
+  /** OpenFront's FFA rating; rank only for the top 100 */
+  ffa: { rating: number; tier: string | null; games: number; rank: number | null } | null
+  delta: Record<Rated, number | null>
   /** finished public games, newest first */
-  games: { start: string; ladder: Ladder | 'ffa' | 'team'; won: boolean }[]
+  games: { start: string; ladder: Mode; won: boolean }[]
 }
 
 export interface OverlayOptions {
   style: OverlayStyle
-  ladders: Ladder[]
-  /** which games count in the win/loss record and the result squares */
-  count: 'ranked' | 'all'
+  /** the modes shown; only their games count in the record and the result squares */
+  modes: Mode[]
   /** since midnight (the streamer's clock) or since the source was loaded */
   period: 'today' | 'stream'
   last: number
-  goal: Partial<Record<Ladder, number>>
+  goal: Partial<Record<Rated, number>>
   lang: 'de' | 'en'
   /** background opacity in percent */
   opacity: number
@@ -30,7 +37,9 @@ export interface OverlayOptions {
   name: string
 }
 
-export const DEFAULT_OPTIONS: OverlayOptions = { style: 'card', ladders: ['1v1', '2v2'], count: 'ranked', period: 'today', last: 10, goal: {}, lang: 'de', opacity: 85, zoom: 1, name: '' }
+export const DEFAULT_OPTIONS: OverlayOptions = { style: 'card', modes: MODES, period: 'today', last: 10, goal: {}, lang: 'de', opacity: 85, zoom: 1, name: '' }
+
+const GOAL_KEYS: [Rated, string][] = [['1v1', 'goal1'], ['2v2', 'goal2'], ['ffa', 'goalffa']]
 
 const num = (v: string | null, min: number, max: number, fallback: number) => {
   const n = v == null || v === '' ? NaN : Number(v)
@@ -40,16 +49,16 @@ const num = (v: string | null, min: number, max: number, fallback: number) => {
 export function parseOptions(q: URLSearchParams): OverlayOptions {
   const d = DEFAULT_OPTIONS
   const style = q.get('style') as OverlayStyle
-  const ladders = (q.get('ladders') ?? '').split(',').filter((l): l is Ladder => l === '1v1' || l === '2v2')
+  const asked = (q.get('modes') ?? '').split(',')
+  const modes = MODES.filter((m) => asked.includes(m))
   const goal: OverlayOptions['goal'] = {}
-  for (const [ladder, key] of [['1v1', 'goal1'], ['2v2', 'goal2']] as const) {
+  for (const [mode, key] of GOAL_KEYS) {
     const g = num(q.get(key), 0, 9999, 0)
-    if (g > 0) goal[ladder] = g
+    if (g > 0) goal[mode] = g
   }
   return {
     style: ['card', 'compact', 'banner', 'session'].includes(style) ? style : d.style,
-    ladders: ladders.length ? ladders : d.ladders,
-    count: q.get('count') === 'all' ? 'all' : d.count,
+    modes: modes.length ? modes : d.modes,
     period: q.get('period') === 'stream' ? 'stream' : d.period,
     last: num(q.get('last'), 0, 15, d.last),
     goal,
@@ -65,12 +74,10 @@ export function overlayQuery(o: OverlayOptions): string {
   const d = DEFAULT_OPTIONS
   const q = new URLSearchParams()
   if (o.style !== d.style) q.set('style', o.style)
-  if (o.ladders.join() !== d.ladders.join()) q.set('ladders', o.ladders.join(','))
-  if (o.count !== d.count) q.set('count', o.count)
+  if (o.modes.join() !== d.modes.join()) q.set('modes', o.modes.join(','))
   if (o.period !== d.period) q.set('period', o.period)
   if (o.last !== d.last) q.set('last', String(o.last))
-  if (o.goal['1v1']) q.set('goal1', String(o.goal['1v1']))
-  if (o.goal['2v2']) q.set('goal2', String(o.goal['2v2']))
+  for (const [mode, key] of GOAL_KEYS) if (o.goal[mode]) q.set(key, String(o.goal[mode]))
   if (o.lang !== d.lang) q.set('lang', o.lang)
   if (o.opacity !== d.opacity) q.set('opacity', String(o.opacity))
   if (o.zoom !== d.zoom) q.set('zoom', String(o.zoom))
@@ -80,17 +87,32 @@ export function overlayQuery(o: OverlayOptions): string {
 }
 
 export function summarize(data: OverlayData, o: OverlayOptions) {
-  const counted = data.games.filter((g) => o.count === 'all' || (o.ladders as string[]).includes(g.ladder))
+  const counted = data.games.filter((g) => o.modes.includes(g.ladder))
   const session = counted.filter((g) => Date.parse(g.start) >= data.since)
   const wins = session.filter((g) => g.won).length
   const losses = session.length - wins
+  const byMode = Object.fromEntries(
+    MODES.map((m) => {
+      const games = session.filter((g) => g.ladder === m)
+      const won = games.filter((g) => g.won).length
+      return [m, { wins: won, losses: games.length - won }]
+    }),
+  ) as Record<Mode, { wins: number; losses: number }>
   return {
+    byMode,
     wins,
     losses,
     winRate: session.length ? Math.round((wins / session.length) * 100) : null,
     /** newest results, oldest first (left to right) */
     last: counted.slice(0, o.last).reverse(),
   }
+}
+
+/** Picture of an FFA tier ("Diamond I" ... "Grandmaster", from OpenFront), or null for one this page does not know. */
+export function tierIcon(tier: string | null): string | null {
+  const m = /^(Iron|Bronze|Silver|Gold|Platinum|Diamond|Master) (I{1,3})$/.exec(tier ?? '')
+  if (m) return `/ffa-tiers/${m[1].toLowerCase()}-${m[2].toLowerCase()}.svg`
+  return tier === 'Grandmaster' ? '/ffa-tiers/grandmaster.svg' : null
 }
 
 export function startOfToday(now = new Date()): number {

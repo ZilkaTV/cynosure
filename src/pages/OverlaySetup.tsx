@@ -4,7 +4,7 @@ import OverlayView from '../components/OverlayView'
 import { SectionHeading, Spinner } from '../components/ui'
 import { useProfile } from '../lib/useProfile'
 import { useLanguage } from '../i18n/LanguageContext'
-import { DEFAULT_OPTIONS, overlayQuery, startOfToday, type Ladder, type OverlayData, type OverlayOptions, type OverlayStyle } from '../lib/overlay'
+import { DEFAULT_OPTIONS, MODES, MODE_LABEL, overlayQuery, startOfToday, type Mode, type OverlayData, type OverlayOptions, type OverlayStyle, type Rated } from '../lib/overlay'
 
 const STYLES: [OverlayStyle, string][] = [['card', 'Standard'], ['compact', 'Compact'], ['banner', 'Banner'], ['session', 'Session']]
 const field = 'rounded-lg border border-base-600 bg-base-800 px-3 py-2 text-sm text-slate-200'
@@ -42,9 +42,9 @@ export default function OverlaySetup() {
     }
   }, [id, de])
 
-  const toggleLadder = (l: Ladder) => {
-    const next = o.ladders.includes(l) ? o.ladders.filter((x) => x !== l) : (['1v1', '2v2'] as Ladder[]).filter((x) => x === l || o.ladders.includes(x))
-    if (next.length) set({ ladders: next })
+  const toggleMode = (m: Mode) => {
+    const next = MODES.filter((x) => (x === m ? !o.modes.includes(m) : o.modes.includes(x)))
+    if (next.length) set({ modes: next })
   }
   const pick = (active: boolean) => `rounded-lg px-4 py-2 text-sm font-semibold ${active ? 'bg-accent text-white' : 'bg-base-800 text-slate-400 hover:bg-base-700 hover:text-slate-200'}`
 
@@ -63,18 +63,11 @@ export default function OverlaySetup() {
           ))}
         </div>
         <div className="flex flex-wrap gap-2">
-          {(['1v1', '2v2'] as Ladder[]).map((l) => (
-            <button key={l} type="button" onClick={() => toggleLadder(l)} className={pick(o.ladders.includes(l))}>{l}</button>
+          {MODES.map((m) => (
+            <button key={m} type="button" onClick={() => toggleMode(m)} className={pick(o.modes.includes(m))}>{MODE_LABEL[m]}</button>
           ))}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className="text-sm text-slate-400">
-            {de ? 'Bilanz zählt' : 'Record counts'}
-            <select value={o.count} onChange={(e) => set({ count: e.target.value as OverlayOptions['count'] })} className={`${field} mt-1 block w-full`}>
-              <option value="ranked">{de ? 'Nur Ranked (wie oben gewählt)' : 'Ranked only (as chosen above)'}</option>
-              <option value="all">{de ? 'Alle öffentlichen Spiele' : 'All public games'}</option>
-            </select>
-          </label>
           <label className="text-sm text-slate-400">
             {de ? 'Zeitraum' : 'Period'}
             <select value={o.period} onChange={(e) => set({ period: e.target.value as OverlayOptions['period'] })} className={`${field} mt-1 block w-full`}>
@@ -82,10 +75,10 @@ export default function OverlaySetup() {
               <option value="stream">{de ? 'Seit dem Start der Quelle in OBS' : 'Since the OBS source started'}</option>
             </select>
           </label>
-          {o.ladders.map((l) => (
-            <label key={l} className="text-sm text-slate-400">
-              {de ? `Elo-Ziel ${l} (leer = keins)` : `Elo goal ${l} (empty = none)`}
-              <input type="number" min={0} max={9999} value={o.goal[l] ?? ''} onChange={(e) => set({ goal: { ...o.goal, [l]: Number(e.target.value) || undefined } })} className={`${field} mt-1 block w-full`} />
+          {o.modes.filter((m): m is Rated => m !== 'team').map((m) => (
+            <label key={m} className="text-sm text-slate-400">
+              {de ? `Elo-Ziel ${MODE_LABEL[m]} (leer = keins)` : `Rating goal ${MODE_LABEL[m]} (empty = none)`}
+              <input type="number" min={0} max={9999} value={o.goal[m] ?? ''} onChange={(e) => set({ goal: { ...o.goal, [m]: Number(e.target.value) || undefined } })} className={`${field} mt-1 block w-full`} />
             </label>
           ))}
           <label className="text-sm text-slate-400">
@@ -131,9 +124,10 @@ export default function OverlaySetup() {
         </div>
         <ol className="list-inside list-decimal space-y-1 text-sm text-slate-400">
           <li>{de ? 'In OBS unter Quellen auf + und „Browser“ wählen.' : 'In OBS press + under Sources and pick “Browser”.'}</li>
-          <li>{de ? 'Die Adresse bei URL einfügen, Breite 900 und Höhe 300 (bei größerem Overlay mehr).' : 'Paste the address as URL, width 900 and height 300 (more for a bigger overlay).'}</li>
+          <li>{de ? 'Die Adresse bei URL einfügen, Breite 900 und Höhe 450 (bei größerem Overlay mehr).' : 'Paste the address as URL, width 900 and height 450 (more for a bigger overlay).'}</li>
           <li>{de ? 'Fertig. Siege und Niederlagen kommen etwa 1 Minute nach dem Spiel; Elo und Platz aktualisiert OpenFront nur etwa stündlich.' : 'Done. Wins and losses arrive about a minute after a game; OpenFront updates Elo and place only about once an hour.'}</li>
         </ol>
+        <p className="text-xs text-slate-500">{de ? 'TFFA = öffentliche Team-Spiele. FFA-Rang-Symbole: OpenFront, CC BY-SA 4.0.' : 'TFFA = public team games. FFA rank icons: OpenFront, CC BY-SA 4.0.'}</p>
       </div>
     </div>
   )

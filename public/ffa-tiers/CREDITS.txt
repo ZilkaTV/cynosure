@@ -1,0 +1,2 @@
+FFA rank icons from OpenFront (https://github.com/openfrontio/OpenFrontIO, resources/images/ffa-tiers/detailed).
+Author: OpenFront. Licence: CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Unchanged.

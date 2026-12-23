@@ -1,9 +1,10 @@
 // GET /api/overlay?id=<openfront id>&since=<ms>: what the OBS stream overlay (/overlay/<id>) shows for one member -
-// ranked place and Elo, the games since the stream day began, the newest results and the Elo change.
+// ranked place and Elo, the FFA rating with its tier, the games since the stream day began, the newest results and the
+// rating changes.
 //
 // Only members of the site (cyn_members), so this cannot be used to poll arbitrary players. The newest games come
 // straight from OpenFront (at most two pages), older ones of the same day from our stored game list; the router puts a
-// short edge cache in front, so a running overlay costs OpenFront at most two requests a minute.
+// short edge cache in front, so a running overlay costs OpenFront at most three requests a minute.
 import { d1Blob, d1MemberGames } from './hotStore.js'
 
 const PLAYER_ID = /^[A-Za-z0-9_-]{4,40}$/
@@ -35,6 +36,15 @@ async function liveGames(id, since) {
     if (!cursor || (out.length >= RECENT && results.every((g) => Date.parse(g.start) < since))) break
   }
   return out
+}
+
+/** OpenFront's FFA rating of a player (rating and tier, e.g. "Diamond I" ... "Grandmaster"); null without rated games. */
+async function ffaRatingOf(id) {
+  const res = await fetch(`https://api.openfront.io/public/player/${id}`, { headers: { Accept: 'application/json', 'User-Agent': UA }, signal: AbortSignal.timeout(8000) })
+  if (!res.ok) throw new Error(`openfront ${res.status}`)
+  const f = (await res.json()).ffaRating
+  if (!f || !Number.isFinite(f.rating)) return null
+  return { rating: Math.round(f.rating), tier: typeof f.tier === 'string' ? f.tier : null, games: Number(f.games) || 0 }
 }
 
 /** Elo change per ladder over the given games, from the ranked feed (null when none of them has one). */
@@ -105,14 +115,25 @@ export async function handleOverlay(request, env) {
     return e ? { rank: e.rank, elo: Math.round(e.elo) } : null
   }
 
-  const sessionRanked = all.filter((g) => Date.parse(g.start) >= since && (g.rankedType === '1v1' || g.rankedType === '2v2')).map((g) => g.gameId)
+  const session = all.filter((g) => Date.parse(g.start) >= since)
+  const sessionRanked = session.filter((g) => g.rankedType === '1v1' || g.rankedType === '2v2').map((g) => g.gameId)
   const delta = await eloChanges(env, id, sessionRanked).catch(() => ({ '1v1': null, '2v2': null }))
+
+  // The rated FFA games carry their own change, so it is exact.
+  const rated = session.filter((g) => Number.isFinite(g.ffaRating?.before) && Number.isFinite(g.ffaRating?.after))
+  delta.ffa = rated.length ? Math.round(rated.reduce((sum, g) => sum + g.ffaRating.after - g.ffaRating.before, 0)) : null
+  let ffa = await ffaRatingOf(id).catch((err) => {
+    console.error('overlay: FFA rating unavailable:', err?.message ?? err)
+    return null
+  })
+  if (ffa) ffa = { ...ffa, rank: board.ranked_ffa?.[id]?.rank ?? null }
 
   return json(200, {
     name: member.in_game_name,
     since,
     stale,
     ladders: { '1v1': place('ranked_1v1'), '2v2': place('ranked_2v2') },
+    ffa,
     delta,
     games: shown.map((g) => ({ start: g.start, ladder: ladderOf(g), won: g.result === 'victory' })),
   })

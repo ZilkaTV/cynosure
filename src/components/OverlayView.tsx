@@ -1,14 +1,14 @@
 // What the stream overlay draws (also the live preview of /overlay). Plain fixed sizes: OBS scales it with `zoom`.
 import type { ReactNode } from 'react'
-import { summarize, type Ladder, type OverlayData, type OverlayOptions } from '../lib/overlay'
+import { MODE_LABEL, summarize, tierIcon, type Mode, type OverlayData, type OverlayOptions } from '../lib/overlay'
 import { cleanDisplayName } from '../lib/displayName'
 
 const fmtDelta = (d: number) => `${d > 0 ? '+' : d < 0 ? '−' : '±'}${Math.abs(d)}`
 const deltaColor = (d: number) => (d > 0 ? 'text-emerald-400' : d < 0 ? 'text-rose-400' : 'text-slate-400')
 
 const TEXT = {
-  de: { today: 'Heute', stream: 'Stream', wr: 'Siegquote', goal: 'Ziel', left: 'noch', done: 'erreicht', unranked: 'nicht in Top 100' },
-  en: { today: 'Today', stream: 'Stream', wr: 'Win rate', goal: 'Goal', left: 'to go', done: 'reached', unranked: 'not in top 100' },
+  de: { today: 'Heute', stream: 'Stream', wr: 'Siegquote', goal: 'Ziel', left: 'noch', done: 'erreicht', unranked: 'nicht in Top 100', norating: 'noch ohne Rang', w: 'S', l: 'N' },
+  en: { today: 'Today', stream: 'Stream', wr: 'Win rate', goal: 'Goal', left: 'to go', done: 'reached', unranked: 'not in top 100', norating: 'unrated', w: 'W', l: 'L' },
 }
 
 export default function OverlayView({ data, options: o }: { data: OverlayData; options: OverlayOptions }) {
@@ -18,64 +18,99 @@ export default function OverlayView({ data, options: o }: { data: OverlayData; o
   const period = o.period === 'today' ? t.today : t.stream
   const panel = { backgroundColor: `rgba(14, 11, 24, ${o.opacity / 100})`, borderColor: `rgba(139, 92, 246, ${Math.min(1, o.opacity / 100) * 0.55})`, zoom: o.zoom }
 
-  const record = (size: string) => (
-    <span className={`font-display font-bold tabular-nums ${size}`}>
-      <span className="text-emerald-400">{s.wins}{o.lang === 'de' ? 'S' : 'W'}</span>
+  const record = (wins: number, losses: number, size: string) => (
+    <span className={`whitespace-nowrap font-body font-extrabold tabular-nums ${size}`}>
+      <span className={wins ? 'text-emerald-400' : 'text-slate-500'}>{wins}{t.w}</span>
       <span className="text-slate-500"> – </span>
-      <span className="text-rose-400">{s.losses}{o.lang === 'de' ? 'N' : 'L'}</span>
+      <span className={losses ? 'text-rose-400' : 'text-slate-500'}>{losses}{t.l}</span>
     </span>
   )
 
-  const squares = s.last.length > 0 && (
-    <div className="flex gap-1">
+  // Every result says which mode it was: green = won, red = lost.
+  const results = s.last.length > 0 && (
+    <div className="flex justify-center gap-[3px]">
       {s.last.map((g, i) => (
-        <span key={i} className={`h-3.5 w-3.5 rounded-[3px] ${g.won ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+        <span key={i} className={`flex h-[18px] w-[30px] items-center justify-center rounded-[4px] text-[9px] font-extrabold leading-none text-white ${g.won ? 'bg-emerald-600' : 'bg-rose-600'}`}>
+          {MODE_LABEL[g.ladder]}
+        </span>
       ))}
     </div>
   )
 
-  const delta = (l: Ladder) => data.delta[l] != null && <span className={`text-sm font-semibold tabular-nums ${deltaColor(data.delta[l]!)}`}>{fmtDelta(data.delta[l]!)}</span>
+  const delta = (m: Mode) => m !== 'team' && data.delta[m] != null && <span className={`text-sm font-semibold tabular-nums ${deltaColor(data.delta[m]!)}`}>{fmtDelta(data.delta[m]!)}</span>
 
-  const goal = (l: Ladder) => {
-    const target = o.goal[l]
-    const elo = data.ladders[l]?.elo
-    if (!target || !elo) return null
+  /** Rating, place and change of a mode (team games have no rating of their own). */
+  const rating = (m: Mode, size: string) => {
+    if (m === 'team') return null
+    if (m === 'ffa') {
+      const f = data.ffa
+      const icon = f && tierIcon(f.tier)
+      return f ? (
+        <>
+          {icon && <img src={icon} alt="" className="h-7 w-7 self-center" />}
+          <span className={`font-display font-bold tabular-nums text-white ${size}`}>{f.rating}</span>
+          {f.tier && <span className="text-xs font-semibold text-slate-300">{f.tier}</span>}
+          {f.rank != null && <span className="text-sm tabular-nums text-amber-300">#{f.rank}</span>}
+          {delta(m)}
+        </>
+      ) : (
+        <span className="text-sm text-slate-400">{t.norating}</span>
+      )
+    }
+    const p = data.ladders[m]
+    return p ? (
+      <>
+        <span className={`font-display font-bold tabular-nums text-white ${size}`}>{p.elo}</span>
+        <span className="text-sm tabular-nums text-amber-300">#{p.rank}</span>
+        {delta(m)}
+      </>
+    ) : (
+      <span className="text-sm text-slate-400">{t.unranked}</span>
+    )
+  }
+
+  const goal = (m: Mode) => {
+    if (m === 'team') return null
+    const target = o.goal[m]
+    const now = m === 'ffa' ? data.ffa?.rating : data.ladders[m]?.elo
+    if (!target || !now) return null
     return (
-      <div className="mt-1">
+      <div className="mb-1">
         <div className="h-1.5 overflow-hidden rounded-full bg-white/10">
-          <div className="h-full rounded-full bg-violet-400" style={{ width: `${Math.min(100, Math.round((elo / target) * 100))}%` }} />
+          <div className="h-full rounded-full bg-violet-400" style={{ width: `${Math.min(100, Math.round((now / target) * 100))}%` }} />
         </div>
         <p className="mt-0.5 text-[11px] text-slate-400">
-          {t.goal} {target} · {elo >= target ? t.done : `${t.left} ${target - elo}`}
+          {t.goal} {target} · {now >= target ? t.done : `${t.left} ${target - now}`}
         </p>
       </div>
     )
   }
 
-  const ladder = (l: Ladder) => {
-    const p = data.ladders[l]
-    return (
-      <div key={l}>
-        <div className="flex items-baseline gap-2 whitespace-nowrap">
-          <span className="w-8 text-xs font-bold text-violet-300">{l}</span>
-          {p ? (
-            <>
-              <span className="font-display text-xl font-bold tabular-nums text-white">{p.elo}</span>
-              <span className="text-sm tabular-nums text-amber-300">#{p.rank}</span>
-              {delta(l)}
-            </>
-          ) : (
-            <span className="text-sm text-slate-400">{t.unranked}</span>
-          )}
+  /** One line per mode: what it is, the rating, and today's wins and losses in it. */
+  const modeRows = o.modes.map((m) => (
+    <div key={m}>
+      <div className="flex min-h-[28px] items-center justify-between gap-5 whitespace-nowrap">
+        <div className="flex items-baseline gap-2">
+          <span className="w-10 text-xs font-bold text-violet-300">{MODE_LABEL[m]}</span>
+          {rating(m, 'text-xl')}
         </div>
-        {goal(l)}
+        {record(s.byMode[m].wins, s.byMode[m].losses, 'text-sm')}
       </div>
-    )
-  }
+      {goal(m)}
+    </div>
+  ))
+
+  const total = (
+    <div className="flex items-baseline justify-center gap-3 whitespace-nowrap">
+      <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">{period}</span>
+      {record(s.wins, s.losses, 'text-2xl')}
+      {s.winRate != null && <span className="text-[11px] text-slate-400">{t.wr} {s.winRate}%</span>}
+    </div>
+  )
 
   // the site's address sits under every style, inside the panel so it stays readable over the game
   const panelWith = (className: string, children: ReactNode) => (
-    <div className={`border text-slate-100 ${className}`} style={panel}>
+    <div className={`inline-block border text-slate-100 ${className}`} style={panel}>
       {children}
       <p className="mt-1 text-center text-[11px] font-semibold tracking-[0.18em] text-violet-300/90">cynclan.com</p>
     </div>
@@ -83,76 +118,54 @@ export default function OverlayView({ data, options: o }: { data: OverlayData; o
 
   if (o.style === 'banner') {
     return panelWith(
-      'inline-block rounded-xl px-4 py-2',
-      <div className="flex items-center gap-4 whitespace-nowrap">
-        <span className="font-display text-lg font-bold text-white">{name}</span>
-        {o.ladders.map((l) => (
-          <span key={l} className="flex items-baseline gap-1.5">
-            <span className="text-xs font-bold text-violet-300">{l}</span>
-            <span className="font-display text-lg font-bold tabular-nums">{data.ladders[l]?.elo ?? '–'}</span>
-            {data.ladders[l] && <span className="text-xs tabular-nums text-amber-300">#{data.ladders[l]!.rank}</span>}
-            {delta(l)}
-          </span>
-        ))}
-        {record('text-lg')}
-        {squares}
+      'rounded-xl px-4 py-2',
+      <div className="flex flex-col items-center gap-1.5">
+        <div className="flex items-center gap-4 whitespace-nowrap">
+          <span className="font-display text-lg font-bold text-white">{name}</span>
+          {o.modes.map((m) => (
+            <span key={m} className="flex items-baseline gap-1.5">
+              <span className="text-xs font-bold text-violet-300">{MODE_LABEL[m]}</span>
+              {rating(m, 'text-lg')}
+              {record(s.byMode[m].wins, s.byMode[m].losses, 'text-xs')}
+            </span>
+          ))}
+          {record(s.wins, s.losses, 'text-lg')}
+        </div>
+        {results}
       </div>,
     )
   }
 
   if (o.style === 'session') {
     return panelWith(
-      'inline-block rounded-xl px-5 py-3',
-      <div className="flex flex-col items-center gap-1">
-        <span className="text-xs font-semibold uppercase tracking-widest text-slate-400">{period}</span>
-        {record('text-3xl')}
-        {s.winRate != null && <span className="text-xs text-slate-400">{t.wr} {s.winRate}%</span>}
-        <div className="flex gap-3">
-          {o.ladders.map((l) => data.delta[l] != null && (
-            <span key={l} className="flex items-baseline gap-1">
-              <span className="text-xs font-bold text-violet-300">{l}</span>
-              {delta(l)}
+      'rounded-xl px-5 py-3',
+      <div className="flex flex-col items-center gap-1.5">
+        {total}
+        <div className="flex gap-4">
+          {o.modes.map((m) => (
+            <span key={m} className="flex flex-col items-center">
+              <span className="text-xs font-bold text-violet-300">{MODE_LABEL[m]}</span>
+              {record(s.byMode[m].wins, s.byMode[m].losses, 'text-sm')}
+              {delta(m)}
             </span>
           ))}
         </div>
-        {squares}
+        {results}
       </div>,
     )
   }
 
-  if (o.style === 'compact') {
-    return panelWith(
-      'inline-block min-w-[190px] rounded-xl px-4 py-3',
-      <div className="flex flex-col gap-1.5">
-        <span className="font-display text-base font-bold text-white">{name}</span>
-        {o.ladders.map(ladder)}
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="text-xs text-slate-400">{period}</span>
-          {record('text-base')}
-        </div>
-        {squares}
-      </div>,
-    )
-  }
-
+  const compact = o.style === 'compact'
   return panelWith(
-    'inline-block rounded-2xl px-5 py-3',
-    <>
-      <div className="flex items-stretch gap-5">
-        <div className="flex flex-col justify-center gap-1">
-          <p className="font-display text-lg font-bold leading-tight text-white">
-            <span className="mr-1.5 text-violet-300">[CYN]</span>
-            {name}
-          </p>
-          {o.ladders.map(ladder)}
-        </div>
-        <div className="flex flex-col items-center justify-center border-l border-white/10 pl-5">
-          <span className="text-[11px] font-semibold uppercase tracking-widest text-slate-400">{period}</span>
-          {record('text-2xl')}
-          {s.winRate != null && <span className="text-[11px] text-slate-400">{t.wr} {s.winRate}%</span>}
-        </div>
-      </div>
-      {squares && <div className="mt-2 flex justify-center">{squares}</div>}
-    </>,
+    compact ? 'rounded-xl px-3 py-2' : 'rounded-2xl px-5 py-3',
+    <div className="flex flex-col gap-1.5">
+      <p className={`font-display font-bold leading-tight text-white ${compact ? 'text-base' : 'text-lg'}`}>
+        {!compact && <span className="mr-1.5 text-violet-300">[CYN]</span>}
+        {name}
+      </p>
+      <div className="flex flex-col">{modeRows}</div>
+      {!compact && <div className="border-t border-white/10 pt-1.5">{total}</div>}
+      {results}
+    </div>,
   )
 }
